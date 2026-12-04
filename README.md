@@ -1,0 +1,53 @@
+# Detecção de fissuras em concreto com poucas amostras normais (FoundAD)
+
+Projeto Individual 2 da disciplina **Redes Neurais e Aprendizado Profundo**, UnB, 2026/2.
+
+Este projeto aplica o **FoundAD**, apresentado na ICLR 2026 no artigo *Foundation Visual Encoders Are Secretly Few-Shot Anomaly Detectors* (Zhai et al.), à detecção de fissuras em concreto com a base **SDNET2018**. O treino usa apenas imagens **sem** fissura (1, 2, 4 ou 8 imagens), e o projeto estuda quais ajustes adaptam o modelo a esse domínio.
+
+## Pergunta de pesquisa
+
+Um detector de anomalias com poucas amostras, baseado em codificador de fundação e treinado só com poucas imagens de concreto sem fissura, consegue detectar fissuras? Como o número de imagens, o critério de escore e a duração do treino afetam o desempenho?
+
+## Principais resultados
+
+Os resultados abaixo usam 600 imagens de teste (300 com fissura e 300 sem) e a AUROC por imagem.
+
+| Experimento | Configuração | AUROC |
+|---|---|---|
+| E1: linha de base | 1 imagem, 500 passos, K = 10 | 0,842 |
+| E2: número de imagens | 8 imagens | 0,871 |
+| E3: agregação do escore | K = 50 | 0,887 |
+| E4: duração do treino | 100 passos | **0,897** |
+| E5: semente | 3 sorteios com 1 imagem | 0,850 ± 0,007 |
+
+Os ajustes mais eficazes são os mais baratos:
+- **treinar menos** reduz o sobreajuste à única imagem normal;
+- **agregar mais patches no escore** acompanha melhor a forma das fissuras, que são extensas ao contrário dos defeitos industriais pontuais.
+
+Os dois ajustes superam o ganho de coletar oito vezes mais imagens.
+
+![Experimentos de ajuste](resultados/figuras/fig_ajustes.png)
+
+## Estrutura
+
+| Pasta | Conteúdo |
+|---|---|
+| `notebook/FoundAD_Colab.ipynb` | Caderno do Google Colab (GPU T4): treino, avaliação, mapas de calor e a **Parte E**, que roda E1 a E5 automaticamente |
+| `resultados/` | `tabela_experimentos.csv` (todas as métricas), `escores_por_imagem.csv` (escore de cada imagem de teste em cada modelo), `gerar_figuras.py` e as figuras |
+| `artigo/` | Artigo no modelo IEEE de conferência (`.tex` e `.pdf`) com as figuras |
+
+## Como reproduzir
+
+1. Abra `notebook/FoundAD_Colab.ipynb` no Google Colab, com a GPU T4 ativada.
+2. Preencha a célula 1:
+   - o link dos pesos do DINOv3, que a Meta envia por e-mail;
+   - o caminho do dataset no formato MVTec, com uma categoria `concreto` que tenha `train/good`, `test/good` e `test/fissura`;
+   - `CLASSES = concreto`.
+3. Rode as células 1 a 5, o Utilitário, a B1 e a **E**. Os resultados ficam em `logs/experimentos/` e são copiados para o Google Drive.
+4. Para refazer as figuras do artigo a partir dos CSVs, rode `python resultados/gerar_figuras.py`.
+
+O código do modelo fica no fork [eltonbrlinhares/FoundAD](https://github.com/eltonbrlinhares/FoundAD), com as adaptações para o Colab e para categorias próprias. O repositório original é [ymxlzgy/FoundAD](https://github.com/ymxlzgy/FoundAD).
+
+## Referência principal
+
+ZHAI, G.; ZHOU, Y.; DENG, X.; HECKLER-KRAM, L.; NAVAB, N.; BUSAM, B. Foundation visual encoders are secretly few-shot anomaly detectors. In: INTERNATIONAL CONFERENCE ON LEARNING REPRESENTATIONS (ICLR), 14., 2026, Rio de Janeiro. **Proceedings** [...]. 2026.
