@@ -13,6 +13,10 @@
 \usepackage{multirow}
 \usepackage{url}
 \usepackage{tikz}
+\usepackage{placeins}
+\renewcommand{\topfraction}{0.9}\renewcommand{\bottomfraction}{0.8}\renewcommand{\textfraction}{0.07}
+\renewcommand{\floatpagefraction}{0.75}\renewcommand{\dbltopfraction}{0.9}\renewcommand{\dblfloatpagefraction}{0.75}
+\setcounter{topnumber}{3}\setcounter{bottomnumber}{2}\setcounter{totalnumber}{5}\setcounter{dbltopnumber}{2}
 \usetikzlibrary{positioning,arrows.meta,fit}
 
 % ---------------------------------------------------------------------------
@@ -107,7 +111,7 @@ A Fig.~\ref{fig:arquitetura} resume a arquitetura. A imagem de entrada, redimens
 
 O único componente treinado é o \textbf{projetor} $g_\theta$, um Transformer leve \citeabnt{DOSOVITSKIY et al., 2021}. Ele tem uma camada linear de $768\to384$ dimensões, seguida de 6 blocos Transformer (12 cabeças de atenção, MLP com razão 4, ativação GELU \citeabnt{HENDRYCKS; GIMPEL, 2016} e normalização por camada) e de uma camada linear de $384\to768$.
 
-\begin{figure}[t]
+\begin{figure}[!htbp]
 \centering
 \begin{tikzpicture}[font=\scriptsize, node distance=3mm,
   box/.style={draw, rounded corners=2pt, align=center, minimum height=7mm, inner sep=2pt},
@@ -150,6 +154,13 @@ Usamos imagens de concreto da SDNET2018 \citeabnt{DORAFSHAN; THOMAS; MAGUIRE, 20
 \end{itemize}
 \pend{Indicar qual subconjunto da SDNET2018 foi usado: D (tabuleiros), W (paredes) ou P (pavimentos).} O conjunto de teste é balanceado, tem 600 imagens e é o mesmo em todos os experimentos. Nenhuma imagem de teste é usada no treino. As imagens são ampliadas para $512\times512$ na entrada do codificador, de modo que cada \emph{patch} corresponde a uma região de $8\times8$ pixels da imagem original. Como a SDNET2018 não tem máscaras em nível de pixel, a avaliação é feita por imagem.
 
+\begin{figure*}[t]
+\centering
+\figura{figuras/fig_ajustes.png}{0.80\textwidth}
+\caption{Ponto de partida: ajustes do FoundAD na SDNET2018. Os painéis mostram (a) o número de imagens normais, (b) o $K$ do escore, (c) o checkpoint e (d) a semente. Em (c), a queda com o treino indica sobreajuste do projetor.}
+\label{fig:ajustes}
+\end{figure*}
+
 \subsection{Métricas}
 Reportamos a AUROC por imagem como métrica principal, por ser independente de limiar. Reportamos também a AUPR e o melhor F1 sobre todos os limiares, com a precisão, o \emph{recall} e a matriz de confusão (VP, FP, FN, VN) nesse limiar.
 
@@ -157,7 +168,7 @@ Reportamos a AUROC por imagem como métrica principal, por ser independente de l
 \subsection{Método proposto: memórias e fusão}
 A Fig.~\ref{fig:proposto} resume o método. Todas as variantes usam as mesmas características $\mathbf{h}(x)\in\mathbb{R}^{1024\times768}$ do DINOv3 congelado. Nenhum parâmetro novo é treinado.
 
-\begin{figure}[t]
+\begin{figure}[!htbp]
 \centering
 \begin{tikzpicture}[font=\scriptsize, node distance=2.5mm,
   box/.style={draw, rounded corners=2pt, align=center, minimum height=6.5mm, inner sep=2pt},
@@ -196,6 +207,13 @@ S_{\mathrm{FA+M+R}}&=z(S^{\mathrm{FA}})+z(S^{\mathrm{M}})+z(p^{\mathrm{R}}) . \l
 \end{align}
 Os pesos iguais foram fixados \emph{a priori} para não ajustar nada no teste.
 
+\begin{figure*}[t]
+\centering
+\figura{figuras/fig_metodos.png}{0.82\textwidth}
+\caption{AUROC por imagem dos quatro métodos em função do número de imagens normais, para $K=10$ e $K=50$. A linha pontilhada é a memória rotulada sozinha.}
+\label{fig:metodos}
+\end{figure*}
+
 \subsection{Protocolo experimental}
 Comparamos quatro métodos: FoundAD, memória de \emph{patches}, fusão \eqref{eq:fus} e fusão com memória rotulada \eqref{eq:fus2}. Também avaliamos a memória rotulada sozinha. Cada método é testado com 1, 2, 4 e 8 imagens normais (semente 42) e com $K\in\{10,50\}$. O FoundAD é o mesmo do trabalho anterior: 500 passos de treino, com os treinos reaproveitados. O conjunto auxiliar da memória rotulada tem 200 imagens da SDNET2018 (100 com fissura e 100 sem), separadas do teste. A verificação automática da célula M2 não encontrou nenhum nome de arquivo repetido entre esse conjunto e o teste.
 
@@ -210,12 +228,6 @@ Os experimentos rodaram no Google Colab, com uma GPU NVIDIA T4. A contribuição
 \subsection{Ponto de partida: FoundAD adaptado}
 Este artigo parte dos resultados do FoundAD na SDNET2018 obtidos no trabalho anterior do projeto (Fig.~\ref{fig:ajustes}). Com uma imagem normal, a AUROC foi de 0,842. Com oito imagens, foi de 0,871. Dois ajustes baratos ajudaram: agregar mais \emph{patches} no escore ($K=50$: 0,887) e interromper o treino mais cedo (100 passos: 0,897). O desempenho, porém, caía com mais treino, o que indica sobreajuste do projetor à pouca informação disponível. Esse é o problema que a memória procura evitar.
 
-\begin{figure*}[t]
-\centering
-\figura{figuras/fig_ajustes.png}{0.80\textwidth}
-\caption{Ponto de partida: ajustes do FoundAD na SDNET2018. Os painéis mostram (a) o número de imagens normais, (b) o $K$ do escore, (c) o checkpoint e (d) a semente. Em (c), a queda com o treino indica sobreajuste do projetor.}
-\label{fig:ajustes}
-\end{figure*}
 
 \subsection{FoundAD versus memória}
 A Tabela~\ref{tab:metodos} e a Fig.~\ref{fig:metodos} mostram o resultado principal. A memória de \emph{patches}, que não treina nada, superou o FoundAD em \textbf{todos} os cenários. Com $K=10$, a vantagem foi de +0,071 a +0,091 de AUROC (Tabela~\ref{tab:pareado}), com intervalos de confiança pareados que nunca incluem zero.
@@ -224,7 +236,7 @@ O melhor resultado geral foi da memória com duas imagens: AUROC de 0,942, F1 de
 
 A memória também é mais estável: varia só de 0,913 a 0,942 entre 1 e 8 imagens. Com $K=50$, o FoundAD se aproxima (0,904 com 8 imagens), mas continua abaixo da memória.
 
-\begin{table}[t]
+\begin{table}[!htbp]
 \caption{AUROC por imagem (600 imagens de teste). Para $K=10$, o intervalo de confiança de 95\% (\emph{bootstrap}) está entre colchetes. Em negrito, o melhor de cada coluna.}
 \centering
 \setlength{\tabcolsep}{3pt}
@@ -253,14 +265,8 @@ Memória rotulada (R) sozinha & \multicolumn{4}{c}{0,810 \scriptsize[0,776; 0,84
 \label{tab:metodos}
 \end{table}
 
-\begin{figure*}[t]
-\centering
-\figura{figuras/fig_metodos.png}{0.82\textwidth}
-\caption{AUROC por imagem dos quatro métodos em função do número de imagens normais, para $K=10$ e $K=50$. A linha pontilhada é a memória rotulada sozinha.}
-\label{fig:metodos}
-\end{figure*}
 
-\begin{table}[t]
+\begin{table}[!htbp]
 \caption{Diferenças pareadas de AUROC ($K=10$), com média e intervalo de confiança de 95\% por \emph{bootstrap} pareado.}
 \centering
 \setlength{\tabcolsep}{3pt}
@@ -283,14 +289,14 @@ A fusão com pesos iguais do FoundAD com a memória ficou sempre \emph{entre} os
 
 Para verificar se outro peso ajudaria, variamos o peso $\alpha$ do FoundAD em $\alpha\,z(S^{\mathrm{FA}})+(1-\alpha)\,z(S^{\mathrm{M}})$ (Fig.~\ref{fig:alpha}). Essa análise é \emph{post hoc}, feita no próprio teste, e serve só para diagnóstico. Em todos os cenários, a AUROC é máxima em $\alpha=0$, ou seja, com a memória sozinha, e cai de forma monotônica à medida que o FoundAD ganha peso. Nenhuma combinação linear dos dois escores supera a memória.
 
-\begin{figure}[t]
+\begin{figure}[!htbp]
 \centering
 \figura{figuras/fig_roc_1shot.png}{0.92\columnwidth}
 \caption{Curvas ROC com uma imagem normal ($K=10$). As curvas da memória de \emph{patches} e da fusão com memória rotulada dominam a do FoundAD na faixa útil de falsos positivos.}
 \label{fig:roc}
 \end{figure}
 
-\begin{figure}[t]
+\begin{figure}[!htbp]
 \centering
 \figura{figuras/fig_alpha.png}{0.92\columnwidth}
 \caption{AUROC da fusão $\alpha\,z(S^{\mathrm{FA}})+(1-\alpha)\,z(S^{\mathrm{M}})$ em função do peso $\alpha$ do FoundAD (análise \emph{post hoc}). O máximo é sempre em $\alpha=0$, só a memória.}
@@ -301,7 +307,7 @@ Para verificar se outro peso ajudaria, variamos o peso $\alpha$ do FoundAD em $\
 
 Os dois métodos medem essencialmente a mesma coisa, a distância à variedade normal do DINOv3. A diferença é que o FoundAD a estima por um projetor treinado com poucas imagens, que acrescenta ruído e sobreajuste, enquanto a memória a mede diretamente. Isso é coerente com a própria tese do FoundAD: a normalidade já está nas características do \emph{encoder} de fundação. Nossos resultados indicam que, nesse domínio, a melhor forma de usá-la é a recuperação direta.
 
-\begin{figure}[t]
+\begin{figure}[!htbp]
 \centering
 \figura{figuras/fig_dispersao_1shot.png}{0.85\columnwidth}
 \caption{Escores padronizados do FoundAD e da memória de \emph{patches} para as 600 imagens de teste (uma imagem normal de treino). A forte correlação explica por que a fusão não traz informação nova.}
@@ -326,6 +332,7 @@ A memória não exige treino. Seu custo está na inferência: com 8 imagens e ro
 \end{itemize}
 
 % ===========================================================================
+\FloatBarrier
 \section{Conclusões}
 
 Comparamos, sobre as mesmas características do DINOv3, duas formas de modelar a normalidade propostas na ICLR 2026: o projetor aprendido do FoundAD e a recuperação em memória do MRAD, adaptada aqui ao cenário \emph{few-shot}. Na detecção de fissuras em concreto da SDNET2018, a memória de \emph{patches} superou o FoundAD em todos os cenários, sem nenhum treino. Ela atingiu AUROC de 0,913 com uma única imagem normal e de 0,942 com duas, contra 0,842 e 0,857 do FoundAD, com diferenças estatisticamente significativas.
@@ -342,6 +349,7 @@ Como trabalhos futuros, propomos:
 \end{itemize}
 
 % ===========================================================================
+\FloatBarrier
 \section*{Referências}
 % Padrão ABNT (NBR 6023), em ordem alfabética.
 {\small
