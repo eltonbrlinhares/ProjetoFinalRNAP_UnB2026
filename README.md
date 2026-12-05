@@ -48,6 +48,32 @@ Os dois ajustes superam o ganho de coletar oito vezes mais imagens.
 
 O código do modelo fica no fork [eltonbrlinhares/FoundAD](https://github.com/eltonbrlinhares/FoundAD), com as adaptações para o Colab e para categorias próprias. O repositório original é [ymxlzgy/FoundAD](https://github.com/ymxlzgy/FoundAD).
 
+## Contribuição: memória de patches (FoundAD + MRAD)
+
+Esta parte fica **separada** do projeto principal, na pasta `contribuicao_memoria/`, e não altera nenhum arquivo acima. Ela combina o FoundAD com a ideia de recuperação em memória do **MRAD** (Xu et al., ICLR 2026) e compara quatro escores sobre os mesmos codificadores DINOv3:
+
+- **FoundAD**: erro do projetor aprendido (média dos K maiores erros de patch);
+- **Memória de patches**: 1 menos a maior similaridade de cosseno com os patches das imagens normais de treino (com rotações de 90°), sem treino;
+- **Fusão FoundAD + memória**: soma dos escores padronizados (z-score);
+- **Fusão + memória rotulada**: soma também o escore de uma memória rotulada de imagens (com e sem fissura), consultada por atenção.
+
+| Imagens normais | FoundAD | Memória de patches | Fusão FA + M | Fusão FA + M + R |
+|---|---|---|---|---|
+| 1 | 0,842 | **0,913** | 0,888 | 0,912 |
+| 2 | 0,857 | **0,942** | 0,905 | 0,927 |
+| 4 | 0,848 | **0,939** | 0,903 | 0,926 |
+| 8 | 0,871 | **0,935** | 0,906 | 0,927 |
+
+AUROC por imagem, K = 10, nas mesmas 600 imagens de teste. A memória supera o FoundAD em todos os cenários (diferenças pareadas de +0,065 a +0,091, todas significativas), e a fusão não ajuda: os dois escores são muito correlacionados (Spearman 0,92) e o melhor peso do FoundAD na fusão é zero.
+
+| Pasta | Conteúdo |
+|---|---|
+| `contribuicao_memoria/notebook/FoundAD_Memoria_Colab.ipynb` | Caderno separado do Colab: M1 reaproveita os treinos da Parte E e M2 calcula a memória e as fusões |
+| `contribuicao_memoria/resultados/` | `tabela_contribuicao.csv`, `escores_memoria.csv`, `ic_bootstrap_K10.csv`, `analise.py` e as figuras |
+| `contribuicao_memoria/artigo/` | Artigo próprio da contribuição (`.tex` e `.pdf`) |
+
+Para refazer as análises e figuras: `python contribuicao_memoria/resultados/analise.py`.
+
 ## Referência principal
 
 ZHAI, G.; ZHOU, Y.; DENG, X.; HECKLER-KRAM, L.; NAVAB, N.; BUSAM, B. Foundation visual encoders are secretly few-shot anomaly detectors. In: INTERNATIONAL CONFERENCE ON LEARNING REPRESENTATIONS (ICLR), 14., 2026, Rio de Janeiro. **Proceedings** [...]. 2026.
