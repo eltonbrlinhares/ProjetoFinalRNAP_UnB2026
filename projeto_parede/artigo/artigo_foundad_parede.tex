@@ -254,6 +254,18 @@ Com o \emph{bootstrap} por foto, o IC considera que paredes diferentes se compor
 \label{fig:porfoto}
 \end{figure}
 
+\subsection{Mapas de calor}
+Além do escore da imagem, cada método produz um \emph{mapa de calor}: o valor de cada um dos 1024 \emph{patches}, ampliado para o tamanho da foto, em que o vermelho indica as regiões mais suspeitas. A Fig.~\ref{fig:mapas} compara os três mapas em quatro situações do teste com oito imagens normais, escolhidas automaticamente pelos escores e limiares da validação: (a) uma fissura que os três detectam (\texttt{7129-206}); (b) uma fissura que só a memória rotulada detecta (\texttt{7070-38}; escores do FoundAD e da memória normal abaixo do limiar); (c) uma parede íntegra que o FoundAD marca como fissura e a memória rotulada libera (\texttt{7106-47}); e (d) uma fissura que nenhum método detecta (\texttt{7114-22}).
+
+\pend{Descrever o que se vê na figura depois de rodar a célula P3: por exemplo, se o mapa da memória rotulada fica concentrado sobre a fissura, enquanto o do FoundAD e o da memória normal se espalham por manchas e textura; em (c), qual região gerou o alarme falso do FoundAD; em (d), se a fissura é fina ou de baixo contraste.} Os mapas mostram \emph{onde} cada método vê a anomalia, o que permite ao engenheiro conferir rapidamente a indicação na foto. Como a SDNET2018 não tem máscaras, essa análise é qualitativa.
+
+\begin{figure*}[!t]
+\centering
+\figura{figuras/fig_parede_mapas_8img.png}{0.80\textwidth}
+\caption{Mapas de calor com oito imagens normais. Colunas: foto original, FoundAD, memória normal e memória rotulada por \emph{patch}; cada coluna usa a mesma escala de cores. Linhas: (a) fissura detectada pelos três; (b) fissura detectada só pela memória rotulada; (c) alarme falso do FoundAD em parede íntegra; (d) fissura não detectada. Acima de cada mapa, o escore e a decisão no limiar da validação.}
+\label{fig:mapas}
+\end{figure*}
+
 \subsection{Fusões}
 As somas de escores padronizados ficaram sempre abaixo da memória rotulada sozinha (8 imagens: FoundAD + rotulada, 0,875; diferença de $-$0,028, IC [$-$0,034; $-$0,021]). Como o FoundAD e a memória normal são bem menos precisos, somá-los à memória rotulada acrescenta mais ruído do que informação. Por isso, não recomendamos a fusão neste cenário.
 
