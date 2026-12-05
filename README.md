@@ -74,6 +74,19 @@ AUROC por imagem, K = 10, nas mesmas 600 imagens de teste. A memória supera o F
 
 Para refazer as análises e figuras: `python contribuicao_memoria/resultados/analise.py`.
 
+### Célula M3: diversidade na fusão
+
+A M3 acrescenta uma **memória rotulada por patch** (pseudo-fissuras e normais difíceis extraídos, sem máscaras, de 100 + 100 imagens auxiliares rotuladas só por imagem) e uma **memória numa camada mais rasa** do DINOv3. AUROC com K = 10:
+
+| Imagens normais | FoundAD | Memória normal | Rotulada por patch | Fusão memória + rotulada |
+|---|---|---|---|---|
+| 1 | 0,842 | 0,915 | **0,959** | 0,953 |
+| 2 | 0,857 | 0,912 | **0,958** | 0,947 |
+| 4 | 0,848 | 0,940 | 0,959 | **0,968** |
+| 8 | 0,871 | 0,935 | 0,946 | **0,962** |
+
+A memória rotulada por patch tem correlação de só 0,63 a 0,68 com o FoundAD (contra 0,87 a 0,93 da memória normal), e a fusão passa a ajudar com 4 e 8 imagens. A camada rasa quase não acrescenta informação. Resultados em `contribuicao_memoria/resultados/m3/` e artigo atualizado em `contribuicao_memoria/artigo/artigo_foundad_memoria_v2.pdf` (a primeira versão continua na mesma pasta).
+
 ## Referência principal
 
 ZHAI, G.; ZHOU, Y.; DENG, X.; HECKLER-KRAM, L.; NAVAB, N.; BUSAM, B. Foundation visual encoders are secretly few-shot anomaly detectors. In: INTERNATIONAL CONFERENCE ON LEARNING REPRESENTATIONS (ICLR), 14., 2026, Rio de Janeiro. **Proceedings** [...]. 2026.

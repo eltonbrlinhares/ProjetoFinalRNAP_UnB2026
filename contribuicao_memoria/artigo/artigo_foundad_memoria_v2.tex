@@ -1,0 +1,418 @@
+\documentclass[conference]{IEEEtran}
+% Artigo do Projeto Individual 2 - Redes Neurais e Aprendizado Profundo (UnB, 2026/2)
+% Artigo da CONTRIBUIÇÃO (FoundAD + memória/MRAD). Compilar com: pdflatex artigo_foundad_memoria.tex (duas vezes)
+% As figuras ficam na pasta figuras/.
+\usepackage[brazil]{babel}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{graphicx}
+\usepackage{textcomp}
+\usepackage{xcolor}
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage{url}
+\usepackage{tikz}
+\usepackage{placeins}
+\renewcommand{\topfraction}{0.9}\renewcommand{\bottomfraction}{0.8}\renewcommand{\textfraction}{0.07}
+\renewcommand{\floatpagefraction}{0.75}\renewcommand{\dbltopfraction}{0.9}\renewcommand{\dblfloatpagefraction}{0.75}
+\setcounter{topnumber}{3}\setcounter{bottomnumber}{2}\setcounter{totalnumber}{5}\setcounter{dbltopnumber}{2}
+\usetikzlibrary{positioning,arrows.meta,fit}
+
+% ---------------------------------------------------------------------------
+% Marcadores do que ainda falta preencher (aparecem em vermelho no PDF).
+% Depois de preencher tudo, procure por \res e \pend para conferir que não sobrou nenhum.
+\newcommand{\res}[1]{\textcolor{red}{#1}}        % número vindo da tabela_experimentos.csv
+\newcommand{\pend}[1]{\textcolor{red}{[#1]}}     % texto a completar/confirmar
+% Figura que só aparece se o arquivo existir (senão mostra um quadro com o nome esperado)
+\newcommand{\figura}[2]{\IfFileExists{#1}{\includegraphics[width=#2]{#1}}%
+  {\fbox{\parbox[c][3cm][c]{#2}{\centering\small\textcolor{red}{Inserir \texttt{\detokenize{#1}}}}}}}
+% Citação no padrão ABNT (AUTOR, ano)
+\newcommand{\citeabnt}[1]{(#1)}
+% ---------------------------------------------------------------------------
+
+\begin{document}
+
+\title{Few-Shot Anomaly Detection de Fissuras em Concreto: Recuperação em Memória com Patches Rotulados (MRAD) versus Projetor Aprendido (FoundAD) sobre Encoders Visuais de Fundação}
+
+\author{\IEEEauthorblockN{\pend{Nome completo do aluno}}
+\IEEEauthorblockA{\textit{Departamento de Ciência da Computação} \\
+\textit{Universidade de Brasília}\\
+Brasília, Brasil \\
+\pend{e-mail} -- Matrícula \pend{número}}
+}
+
+\maketitle
+
+\begin{abstract}
+A inspeção de fissuras em concreto com redes neurais supervisionadas exige muitas imagens anotadas de defeitos, que são caras e raras. A detecção de anomalias com poucas amostras (\emph{few-shot anomaly detection}) reduz esse custo. Este trabalho combina duas abordagens da ICLR 2026 sobre o mesmo \emph{encoder} de fundação congelado (DINOv3): o FoundAD, que treina um projetor leve, e a recuperação em memória do MRAD, que compara a amostra com exemplos guardados. Avaliamos uma memória de \emph{patches} normais, uma memória na camada rasa, uma memória rotulada em nível de imagem e uma nova \emph{memória rotulada por patch}, montada sem máscaras a partir de 200 imagens auxiliares rotuladas só por imagem: pseudo-fissuras e normais difíceis. Na SDNET2018, com 600 imagens de teste, a memória de \emph{patches} normais superou o FoundAD em todos os cenários (AUROC de 0,915 contra 0,842 com uma imagem normal). A memória rotulada por \emph{patch} foi além: 0,959 com uma imagem, significativamente acima da memória normal com 1 e 2 imagens. Ela também trouxe a diversidade que faltava às fusões: sua correlação com o FoundAD caiu de 0,93 para 0,65, e a fusão com a memória normal atingiu 0,968 com quatro imagens, o melhor resultado do projeto, contra 0,897 da melhor configuração do FoundAD. A camada rasa, ao contrário, quase não acrescentou informação. O método funciona como triagem automática na inspeção visual de manifestações patológicas, adaptável a cada estrutura com poucas fotos da superfície íntegra e um pequeno conjunto de fotos rotuladas.
+\end{abstract}
+
+\begin{IEEEkeywords}
+few-shot anomaly detection, foundation models, recuperação em memória, DINOv3, detecção de fissuras, manifestações patológicas, inspeção de estruturas de concreto
+\end{IEEEkeywords}
+
+% ===========================================================================
+\section{Introdução}
+
+As fissuras estão entre as manifestações patológicas mais frequentes nas estruturas de concreto e costumam ser o primeiro sinal visível de problemas como retração, sobrecarga, recalques e corrosão de armaduras. Detectá-las cedo reduz os custos de manutenção e os riscos à segurança. No Brasil, a inspeção de obras de arte especiais é feita sobretudo de forma visual, com registro fotográfico das anomalias \citeabnt{ABNT, 2019}. Em estruturas extensas, isso gera milhares de fotos para o engenheiro analisar, um trabalho lento, caro e sujeito à subjetividade do inspetor. Redes neurais convolucionais classificam bem imagens com e sem fissura \citeabnt{CHA; CHOI; BÜYÜKÖZTÜRK, 2017}, mas são supervisionadas. Elas precisam de milhares de exemplos rotulados de defeitos e tendem a perder desempenho quando mudam a superfície, a iluminação ou a câmera. Em um novo cenário de inspeção, obter fotos de concreto \emph{sem} defeito é fácil. Reunir e anotar fotos de defeitos é caro. Isso vale sobretudo porque cada estrutura tem concreto, textura, acabamento e iluminação próprios.
+
+A detecção de anomalias com poucas amostras (\emph{few-shot anomaly detection}) aprende o que é ``normal'' a partir de poucas imagens sem defeito. Na ICLR 2026, duas linhas para esse problema se destacam. O \textbf{FoundAD} \citeabnt{ZHAI et al., 2026} mostra que \emph{encoders} visuais de fundação, como o DINOv3 \citeabnt{SIMÉONI et al., 2025}, já codificam uma noção de normalidade. O método treina um projetor leve que ``corrige'' características anômalas e usa o erro de correção como escore. O \textbf{MRAD} \citeabnt{XU et al., 2026} segue o caminho oposto: dispensa o ajuste paramétrico e calcula o escore por \emph{recuperação em memória}, comparando a amostra com exemplos guardados.
+
+Em trabalho anterior deste projeto, aplicamos o FoundAD à detecção de fissuras na SDNET2018 \citeabnt{DORAFSHAN; THOMAS; MAGUIRE, 2018}. Ele obteve AUROC de 0,842 com uma imagem normal, mas apresentou um sinal claro de \emph{sobreajuste}: o desempenho caía à medida que o projetor era treinado por mais passos. Na primeira versão desta contribuição, uma memória de \emph{patches} normais superou o FoundAD, mas a fusão dos dois não ajudou, porque ambos usam a mesma informação e erram nas mesmas imagens. Isso motiva as perguntas deste artigo.
+
+\textbf{Pergunta de pesquisa.} \emph{Sobre as mesmas características de um encoder de fundação, a recuperação em memória (MRAD) supera o projetor aprendido (FoundAD) na detecção few-shot de fissuras em concreto? Que informação precisa ser acrescentada à memória para que a fusão com o FoundAD traga ganho?}
+
+\textbf{Contribuições.}
+\begin{itemize}
+\item Adaptamos a recuperação em memória do MRAD, originalmente \emph{zero-shot} e baseada no CLIP, para o cenário \emph{few-shot} sobre o DINOv3. Para isso, criamos (i) uma memória de \emph{patches} normais e (ii) uma memória rotulada em nível de imagem, construída com imagens auxiliares rotuladas só por imagem.
+\item Propomos uma \textbf{memória rotulada por \emph{patch}} que dispensa máscaras: pseudo-fissuras e normais difíceis são extraídos automaticamente de imagens auxiliares rotuladas só por imagem.
+\item Avaliamos a fusão dos escores com o do FoundAD e medimos a diversidade entre eles (correlação e erros em comum), incluindo uma memória numa camada mais rasa do \emph{encoder}.
+\item Comparamos as abordagens de forma controlada, com o mesmo \emph{encoder} e o mesmo teste. Reportamos intervalos de confiança e diferenças pareadas por \emph{bootstrap} e analisamos a complementaridade dos escores.
+\item Discutimos o uso do método como etapa de triagem na inspeção de manifestações patológicas em estruturas de concreto.
+\item Disponibilizamos um caderno Colab separado e reprodutível com todo o experimento.
+\end{itemize}
+
+% ===========================================================================
+\section{Trabalhos Relacionados}
+
+\subsection{Detecção de anomalias visuais industriais}
+A base MVTec AD \citeabnt{BERGMANN et al., 2019} consolidou o problema de detectar defeitos treinando apenas com imagens normais. Métodos baseados em memória de características pré-treinadas, como o PatchCore \citeabnt{ROTH et al., 2022}, comparam cada \emph{patch} da imagem de teste com um banco de \emph{patches} normais. Já métodos auto-supervisionados, como o CutPaste \citeabnt{LI et al., 2021}, criam anomalias sintéticas recortando e colando regiões da própria imagem para aprender a separá-las. O FoundAD usa essa mesma ideia de síntese durante o treino.
+
+\subsection{Modelos de fundação e poucas amostras}
+Codificadores auto-supervisionados como o DINOv2 \citeabnt{OQUAB et al., 2024} e o DINOv3 \citeabnt{SIMÉONI et al., 2025} produzem características densas de alta qualidade, sem rótulos. O WinCLIP \citeabnt{JEONG et al., 2023} explorou modelos visão-linguagem (CLIP) para detecção com zero ou poucas amostras, usando textos como ``foto de um objeto danificado''.
+
+
+\subsection{Trabalhos correlatos na ICLR 2026}
+\textbf{FoundAD} \citeabnt{ZHAI et al., 2026}. A quantidade de anomalia de uma imagem se reflete na distância entre suas características e a variedade (\emph{manifold}) das imagens normais. Os autores treinam um projetor não linear que aproxima características anômalas dessa variedade. O escore é o erro entre a característica original e a projetada. No MVTec AD, o método atinge AUROC por imagem de 96,1\% com uma imagem normal por categoria.
+
+\textbf{MRAD} \citeabnt{XU et al., 2026}. É o artigo complementar deste trabalho. Em vez de ajustar parâmetros, o MRAD guarda pares (característica, rótulo) numa memória construída com dados auxiliares e calcula a probabilidade de anomalia por atenção sobre essa memória, $\mathrm{softmax}(QK^\top/\tau)V$. A memória existe em nível de imagem e de \emph{patch}. Na versão sem treino (MRAD-TF), usa o CLIP congelado e não ajusta nenhum parâmetro. O cenário original é \emph{zero-shot}, sem nenhuma imagem da categoria-alvo.
+
+\textbf{PIRN} \citeabnt{LI et al., 2026}. Trata a detecção \emph{few-shot} multimodal (RGB e 3D) reconstruindo as características normais por protótipos aprendíveis, que são uma forma compacta de memória.
+
+Os três trabalhos usam características pré-treinadas, mas divergem em \emph{como} modelar a normalidade: por um modelo aprendido (FoundAD), por memória (MRAD) ou por protótipos (PIRN). Todos são avaliados em bases industriais. Este trabalho compara diretamente as duas primeiras estratégias num domínio da engenharia civil.
+
+\textbf{Memórias de \emph{patches}.} A ideia de comparar \emph{patches} de teste com um banco de \emph{patches} normais vem do PatchCore \citeabnt{ROTH et al., 2022} e foi levada ao cenário \emph{few-shot} com DINOv2 pelo AnomalyDINO \citeabnt{DAMM et al., 2025}. Nossa memória de \emph{patches} segue essa linha. A diferença é que ela é combinada com a memória rotulada do MRAD e com o FoundAD, sobre exatamente as mesmas características.
+
+\subsection{Detecção de fissuras}
+A SDNET2018 \citeabnt{DORAFSHAN; THOMAS; MAGUIRE, 2018} reúne mais de 56 mil imagens de tabuleiros de pontes, paredes e pavimentos, rotuladas como com ou sem fissura. Abordagens supervisionadas com CNNs \citeabnt{CHA; CHOI; BÜYÜKÖZTÜRK, 2017} e segmentação em nível de pixel, como a DeepCrack \citeabnt{LIU et al., 2019}, atingem alto desempenho, mas exigem muitos exemplos anotados de fissuras. É exatamente essa dependência que a abordagem com poucas amostras normais procura eliminar.
+
+% ===========================================================================
+\section{Metodologia}
+
+
+\subsection{Hipóteses}
+\begin{itemize}
+\item \textbf{H1:} com poucas imagens normais, a memória de \emph{patches} supera o projetor do FoundAD, porque não tem parâmetros a sobreajustar.
+\item \textbf{H2:} a fusão do FoundAD com a memória de \emph{patches} normais supera cada um isoladamente.
+\item \textbf{H3:} a memória rotulada em nível de imagem acrescenta informação sobre a aparência de fissuras reais.
+\item \textbf{H4:} uma memória rotulada em nível de \emph{patch} supera a memória só de normais e a memória rotulada por imagem.
+\item \textbf{H5:} escores com informação diferente da do FoundAD (rótulos por \emph{patch} ou outra camada) têm menor correlação com ele e tornam a fusão vantajosa.
+\end{itemize}
+
+\subsection{Modelo: FoundAD}
+A Fig.~\ref{fig:arquitetura} resume a arquitetura. A imagem de entrada, redimensionada para $512\times512$ pixels, passa pelo codificador DINOv3 ViT-B/16 \citeabnt{SIMÉONI et al., 2025}, que permanece \textbf{congelado}. Usamos as características do terceiro bloco a partir do final, o que dá uma grade de $32\times32=1024$ \emph{patches}, cada um descrito por um vetor $\mathbf{h}_i\in\mathbb{R}^{768}$.
+
+O único componente treinado é o \textbf{projetor} $g_\theta$, um Transformer leve \citeabnt{DOSOVITSKIY et al., 2021}. Ele tem uma camada linear de $768\to384$ dimensões, seguida de 6 blocos Transformer (12 cabeças de atenção, MLP com razão 4, ativação GELU \citeabnt{HENDRYCKS; GIMPEL, 2016} e normalização por camada) e de uma camada linear de $384\to768$.
+
+\begin{figure}[!htbp]
+\centering
+\begin{tikzpicture}[font=\scriptsize, node distance=3mm,
+  box/.style={draw, rounded corners=2pt, align=center, minimum height=7mm, inner sep=2pt},
+  frz/.style={box, fill=blue!8}, trn/.style={box, fill=orange!20}, arr/.style={-{Stealth[length=1.6mm]}}]
+\node[box] (img) {Imagem\\$512\times512$};
+\node[frz, right=of img] (enc) {DINOv3 ViT-B/16\\(congelado)};
+\node[box, right=of enc] (h) {$\mathbf{h}$: $1024\times768$};
+\node[trn, below=5mm of h] (proj) {Projetor $g_\theta$\\6 blocos Transformer};
+\node[box, left=of proj] (err) {Erro por \emph{patch}\\$\|\mathbf{h}_i-g_\theta(\mathbf{h})_i\|^2$};
+\node[box, left=of err] (sc) {Escore:\\média top-$K$};
+\draw[arr] (img) -- (enc); \draw[arr] (enc) -- (h); \draw[arr] (h) -- (proj);
+\draw[arr] (proj) -- (err); \draw[arr] (h.south west) to[bend right=10] (err.north); \draw[arr] (err) -- (sc);
+\node[trn, above=2mm of enc, xshift=-6mm, minimum height=5mm] (cp) {Treino: CutPaste (50\%)};
+\draw[arr, dashed] (cp.west) -| (img.north);
+\end{tikzpicture}
+\caption{Arquitetura do FoundAD. Só o projetor (laranja) é treinado, e apenas com imagens sem defeito. Na inferência, o erro entre a característica original e a projetada forma o mapa de anomalia.}
+\label{fig:arquitetura}
+\end{figure}
+
+\textbf{Treino auto-supervisionado.} Para cada imagem normal $x$, com probabilidade 0,5, aplicamos uma anomalia sintética do tipo CutPaste \citeabnt{LI et al., 2021}, gerando $\tilde{x}$. O projetor recebe as características de $\tilde{x}$, com \emph{dropout} de 0,2, e deve reproduzir as características da imagem limpa:
+\begin{equation}
+\mathcal{L}(\theta)=\frac{1}{N}\sum_{i=1}^{N}\bigl\|\mathbf{h}_i(x)-g_\theta\bigl(\mathbf{h}(\tilde{x})\bigr)_i\bigr\|_2^2 .
+\label{eq:loss}
+\end{equation}
+Assim, o projetor aprende a ``corrigir'' regiões anômalas para o padrão normal. Uma região que ele não consegue corrigir, por estar fora do que viu, produz erro alto. A otimização usa AdamW \citeabnt{LOSHCHILOV; HUTTER, 2019} com taxa de aprendizado $10^{-3}$ constante, decaimento de pesos $10^{-4}$ e lote de até 8 imagens.
+
+\textbf{Inferência.} Para uma imagem de teste, o mapa de anomalia é o erro por \emph{patch}:
+\begin{equation}
+s_i=\bigl\|\mathbf{h}_i(x)-g_\theta\bigl(\mathbf{h}(x)\bigr)_i\bigr\|_2^2 ,\quad i=1,\dots,1024.
+\label{eq:mapa}
+\end{equation}
+O escore da imagem é a média dos $K$ maiores valores, $S(x)=\frac{1}{K}\sum_{i\in\text{top-}K}s_i$. O artigo original usa $K=10$.
+
+\begin{figure}[!t]
+\centering
+\begin{tikzpicture}[font=\scriptsize, node distance=2.5mm,
+  box/.style={draw, rounded corners=2pt, align=center, minimum height=6.5mm, inner sep=2pt},
+  frz/.style={box, fill=blue!8}, trn/.style={box, fill=orange!20}, mem/.style={box, fill=green!12}, arr/.style={-{Stealth[length=1.5mm]}}]
+\node[frz] (enc) {DINOv3 congelado\\$\mathbf{h}(x)$};
+\node[trn, right=6mm of enc, yshift=11mm] (fa) {FoundAD\\$s^{\mathrm{FA}}$};
+\node[mem, right=6mm of enc] (mp) {Memória de\\\emph{patches} $s^{\mathrm{M}}$};
+\node[mem, right=6mm of enc, yshift=-11mm] (mr) {Memória rotulada\\por \emph{patch} $p^{\mathrm{P}}$};
+\node[mem, right=6mm of enc, yshift=-22mm] (ms) {Memória rasa\\$s^{\mathrm{S}}$ (bloco 7)};
+\node[box, right=6mm of mp] (fu) {Fusão\\$\sum z(\cdot)$};
+\node[box, right=4mm of fu] (s) {Escore\\$S(x)$};
+\node[box, below=8mm of enc, fill=gray!10] (aux) {Auxiliar: 100 c/ e\\100 s/ fissura};
+\draw[arr] (enc) -- (fa.west); \draw[arr] (enc) -- (mp); \draw[arr] (enc) -- (mr.west); \draw[arr] (enc.south east) -- (ms.west);
+\draw[arr, dashed] (aux.east) -- (mr.south west);
+\draw[arr] (fa.east) -- (fu); \draw[arr] (mp) -- (fu); \draw[arr] (mr.east) -- (fu); \draw[arr] (ms.east) -- (fu); \draw[arr] (fu) -- (s);
+\end{tikzpicture}
+\caption{Método proposto. O FoundAD (laranja) é o único componente treinado. As memórias (verde), inspiradas no MRAD, não têm parâmetros. A memória rotulada por \emph{patch} usa um conjunto auxiliar rotulado só por imagem; a memória rasa usa outra camada do mesmo DINOv3.}
+\label{fig:proposto}
+\end{figure}
+
+\subsection{Base de dados}
+Usamos imagens de concreto da SDNET2018 \citeabnt{DORAFSHAN; THOMAS; MAGUIRE, 2018}, de $256\times256$ pixels, organizadas no formato MVTec como uma categoria \texttt{concreto}:
+\begin{itemize}
+\item \texttt{train/good}: imagens sem fissura, das quais são sorteadas 1, 2, 4 ou 8 para o treino;
+\item \texttt{test/good}: 300 imagens sem fissura;
+\item \texttt{test/fissura}: 300 imagens com fissura.
+\end{itemize}
+\pend{Indicar qual subconjunto da SDNET2018 foi usado: D (tabuleiros), W (paredes) ou P (pavimentos).} O conjunto de teste é balanceado, tem 600 imagens e é o mesmo em todos os experimentos. Nenhuma imagem de teste é usada no treino. As imagens são ampliadas para $512\times512$ na entrada do codificador, de modo que cada \emph{patch} corresponde a uma região de $8\times8$ pixels da imagem original. Como a SDNET2018 não tem máscaras em nível de pixel, a avaliação é feita por imagem.
+
+\begin{figure*}[t]
+\centering
+\figura{figuras/fig_ajustes.png}{0.80\textwidth}
+\caption{Ponto de partida: ajustes do FoundAD na SDNET2018. Os painéis mostram (a) o número de imagens normais, (b) o $K$ do escore, (c) o checkpoint e (d) a semente. Em (c), a queda com o treino indica sobreajuste do projetor.}
+\label{fig:ajustes}
+\end{figure*}
+
+\subsection{Métricas}
+Reportamos a AUROC por imagem como métrica principal, por ser independente de limiar. Reportamos também a AUPR e o melhor F1 sobre todos os limiares, com a precisão, o \emph{recall} e a matriz de confusão (VP, FP, FN, VN) nesse limiar.
+
+
+\subsection{Método proposto: memórias e fusão}
+A Fig.~\ref{fig:proposto} resume o método. Todas as variantes usam as mesmas características $\mathbf{h}(x)\in\mathbb{R}^{1024\times768}$ do DINOv3 congelado. Nenhum parâmetro novo é treinado.
+
+
+\textbf{Memória de \emph{patches} normais.} Com $n$ imagens normais sorteadas com a mesma semente do FoundAD, montamos o banco $\mathcal{M}$ com os 1024 \emph{patches} de cada imagem e de suas rotações de $90^\circ$, $180^\circ$ e $270^\circ$. As rotações são válidas porque a textura do concreto não tem orientação preferencial. Com $\hat{\mathbf{h}}=\mathbf{h}/\|\mathbf{h}\|$, o escore de cada \emph{patch} de teste é a distância cosseno ao vizinho normal mais próximo:
+\begin{equation}
+s^{\mathrm{M}}_i=1-\max_{\mathbf{m}\in\mathcal{M}}\hat{\mathbf{h}}_i(x)^\top\hat{\mathbf{m}} ,
+\label{eq:mem}
+\end{equation}
+e o escore da imagem é a média dos $K$ maiores valores, como no FoundAD.
+
+\textbf{Memória rotulada (MRAD).} Usamos um conjunto auxiliar $\mathcal{A}=\{(x_j,y_j)\}$ de imagens rotuladas apenas como normal ($y=0$) ou com fissura ($y=1$), sem nenhuma interseção com o teste. Cada imagem é representada pela média normalizada de seus \emph{patches}, $\mathbf{k}_j$. Para uma imagem de teste com representação $\mathbf{q}$, a probabilidade de fissura é recuperada por atenção, como no MRAD:
+\begin{equation}
+p^{\mathrm{R}}(x)=\sum_j \mathrm{softmax}_j\!\left(\frac{\mathbf{q}^\top\mathbf{k}_j}{\tau}\right) y_j ,\qquad \tau=0{,}07 .
+\label{eq:mrad}
+\end{equation}
+\textbf{Memória rotulada por \emph{patch} (proposta).} O MRAD original também tem uma memória rotulada por \emph{patch}, mas ela exige máscaras, que a SDNET2018 não tem. Contornamos isso com pseudo-rótulos. Em cada imagem auxiliar, tomamos os $P=20$ \emph{patches} mais distantes da memória normal \eqref{eq:mem}. Nas imagens com fissura, eles são \emph{pseudo-fissuras} ($y=1$); nas imagens sem fissura, \emph{normais difíceis} ($y=0$), como manchas, juntas e sombras. Somados aos \emph{patches} normais do treino ($y=0$), formam a memória $\mathcal{P}$. Cada \emph{patch} de teste recupera seus $k=10$ vizinhos $\mathcal{N}_i$ em $\mathcal{P}$ e recebe a probabilidade de fissura
+\begin{equation}
+p^{\mathrm{P}}_i=\sum_{j\in\mathcal{N}_i}\mathrm{softmax}_j\!\left(\frac{\hat{\mathbf{h}}_i^\top\hat{\mathbf{m}}_j}{\tau_p}\right)y_j ,\qquad \tau_p=0{,}05 ,
+\label{eq:mradp}
+\end{equation}
+agregada pela média dos $K$ maiores valores. Com 100 + 100 imagens auxiliares, são 2000 pseudo-fissuras e 2000 normais difíceis.
+
+\textbf{Memória rasa.} É a memória de \emph{patches} normais \eqref{eq:mem} com características do 7.º bloco do DINOv3 (6.º a partir do fim), que guarda mais textura e bordas finas, enquanto o FoundAD usa o 10.º.
+
+\textbf{Fusão.} Cada escore é padronizado por $z(v)=(v-\bar v)/\sigma_v$ sobre o conjunto de teste, sem usar rótulos, e somado com pesos iguais:
+\begin{equation}
+S_{\mathrm{A+B}}=z(S^{\mathrm{A}})+z(S^{\mathrm{B}}) ,
+\label{eq:fus}
+\end{equation}
+para cada par (ou trio) de escores avaliado.
+Os pesos iguais foram fixados \emph{a priori} para não ajustar nada no teste.
+
+\begin{figure*}[t]
+\centering
+\figura{figuras/fig_m3_diversidade.png}{0.82\textwidth}
+\caption{Diversidade entre os escores ($K=10$). À esquerda, correlação de Spearman entre pares; à direita, fração de falsos positivos em comum (no limiar de melhor F1) em relação ao método com menos falsos positivos. A memória rotulada por \emph{patch} (verde e amarelo) é a menos correlacionada com o FoundAD e com a memória normal.}
+\label{fig:diversidade}
+\end{figure*}
+
+\subsection{Protocolo experimental}
+Avaliamos o FoundAD, a memória de \emph{patches} normais (camada 10), a memória rasa, a memória rotulada por imagem, a memória rotulada por \emph{patch} e suas fusões \eqref{eq:fus}, com 1, 2, 4 e 8 imagens normais (semente 42) e $K\in\{10,50\}$. O FoundAD é o mesmo do trabalho anterior (500 passos), com os treinos reaproveitados. O conjunto auxiliar tem 200 imagens da SDNET2018 (100 com fissura e 100 sem), sem nenhum nome de arquivo em comum com o teste. Todas as memórias de uma mesma rodada usam as mesmas imagens normais.
+
+Para a AUROC, estimamos intervalos de confiança de 95\% com 2000 reamostragens \emph{bootstrap} das imagens de teste, e as comparações usam \emph{bootstrap} pareado. A diversidade é medida pela correlação de Spearman entre escores e pelos erros em comum no limiar de melhor F1.
+
+\subsection{Implementação e reprodutibilidade}
+Os experimentos rodaram no Google Colab, com uma GPU NVIDIA T4. A contribuição tem um caderno próprio (\texttt{FoundAD\_Memoria\_Colab.ipynb}), separado do caderno principal. Ele reaproveita os treinos do FoundAD e não treina nenhum parâmetro novo (células M1, M2 e M3). A busca dos vizinhos roda em lotes, em meia precisão na GPU, e leva poucos minutos para as 600 imagens. O código e os resultados estão em \url{https://github.com/eltonbrlinhares/ProjetoFinalRNAP_UnB2026} (pasta \texttt{contribuicao\_memoria}), e o modelo em \url{https://github.com/eltonbrlinhares/FoundAD}.
+
+% ===========================================================================
+\section{Experimentos e Resultados}
+
+\subsection{Ponto de partida: FoundAD adaptado}
+Este artigo parte dos resultados do FoundAD na SDNET2018 obtidos no trabalho anterior do projeto (Fig.~\ref{fig:ajustes}). Com uma imagem normal, a AUROC foi de 0,842. Com oito imagens, foi de 0,871. Dois ajustes baratos ajudaram: agregar mais \emph{patches} no escore ($K=50$: 0,887) e interromper o treino mais cedo (100 passos: 0,897). O desempenho, porém, caía com mais treino, o que indica sobreajuste do projetor à pouca informação disponível. Esse é o problema que a memória procura evitar.
+
+
+\subsection{FoundAD versus memória de normais}
+A Tabela~\ref{tab:metodos} e a Fig.~\ref{fig:metodos} reúnem os resultados. A memória de \emph{patches} normais, que não treina nada, superou o FoundAD em \textbf{todos} os cenários, com vantagens de +0,055 a +0,093 de AUROC e intervalos pareados que nunca incluem zero (Tabela~\ref{tab:pareado}). Com uma única imagem, ela (0,915) já supera a melhor configuração do FoundAD do trabalho anterior, com 100 passos (0,897). Assim, \textbf{H1 é confirmada}.
+
+A fusão com pesos iguais do FoundAD com essa memória ficou sempre entre os dois e abaixo da memória sozinha (diferenças de $-$0,022 a $-$0,037, significativas). Os dois escores têm correlação de Spearman de 0,87 a 0,93, e, com uma imagem, 61 dos 63 falsos positivos da memória também são cometidos pelo FoundAD (Fig.~\ref{fig:diversidade}). Ambos medem a mesma distância à variedade normal da camada 10; o FoundAD só a estima com mais ruído. Assim, \textbf{H2 é refutada}. A memória rotulada por imagem, por sua vez, atingiu só 0,810 sozinha, porque a média dos \emph{patches} dilui a fissura, e acrescentou pouco às fusões: \textbf{H3 é confirmada só parcialmente}.
+
+\begin{table}[!htbp]
+\caption{AUROC por imagem (600 imagens de teste). Entre colchetes, IC de 95\% (\emph{bootstrap}). Em negrito, o melhor de cada coluna. FA: FoundAD; M: memória normal (camada 10); S: memória rasa; R: rotulada por imagem; P: rotulada por \emph{patch}.}
+\centering
+\setlength{\tabcolsep}{3pt}
+\resizebox{\columnwidth}{!}{%
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+Método & 1 imagem & 2 imagens & 4 imagens & 8 imagens \\
+\midrule
+\multicolumn{5}{@{}l}{\emph{$K=10$}} \\
+FoundAD (FA) & 0,842 & 0,857 & 0,848 & 0,871 \\
+ & \scriptsize[0,810; 0,872] & \scriptsize[0,823; 0,889] & \scriptsize[0,813; 0,882] & \scriptsize[0,839; 0,901] \\
+Memória normal (M) & 0,915 & 0,912 & 0,940 & 0,935 \\
+ & \scriptsize[0,893; 0,937] & \scriptsize[0,888; 0,934] & \scriptsize[0,922; 0,957] & \scriptsize[0,917; 0,953] \\
+Memória rasa (S) & 0,907 & 0,911 & 0,940 & 0,927 \\
+Rotulada por \emph{patch} (P) & \textbf{0,959} & \textbf{0,958} & 0,959 & 0,946 \\
+ & \scriptsize[0,943; 0,973] & \scriptsize[0,942; 0,971] & \scriptsize[0,943; 0,973] & \scriptsize[0,927; 0,964] \\
+Fusão FA + M & 0,888 & 0,890 & 0,903 & 0,906 \\
+Fusão FA + M + R & 0,913 & 0,915 & 0,927 & 0,927 \\
+Fusão FA + S & 0,892 & 0,901 & 0,914 & 0,913 \\
+Fusão FA + P & 0,934 & 0,933 & 0,945 & 0,942 \\
+Fusão M + P & 0,953 & 0,947 & \textbf{0,968} & \textbf{0,962} \\
+ & \scriptsize[0,936; 0,968] & \scriptsize[0,929; 0,964] & \scriptsize[0,955; 0,980] & \scriptsize[0,948; 0,975] \\
+Fusão M + S + P & 0,941 & 0,939 & 0,964 & 0,957 \\
+\midrule
+\multicolumn{5}{@{}l}{\emph{$K=50$}} \\
+FoundAD (FA) & 0,887 & 0,886 & 0,874 & 0,904 \\
+Memória normal (M) & 0,926 & 0,924 & 0,935 & 0,930 \\
+Memória rasa (S) & 0,937 & 0,938 & 0,945 & 0,937 \\
+Rotulada por \emph{patch} (P) & 0,950 & 0,949 & 0,948 & 0,932 \\
+Fusão M + P & \textbf{0,952} & \textbf{0,951} & \textbf{0,958} & \textbf{0,951} \\
+\midrule
+Rotulada por imagem (R) & \multicolumn{4}{c}{0,810 \scriptsize[0,776; 0,844] (igual para todos)} \\
+\bottomrule
+\end{tabular}}
+\label{tab:metodos}
+\end{table}
+
+\begin{table}[!htbp]
+\caption{Diferenças pareadas de AUROC ($K=10$): média e IC de 95\% por \emph{bootstrap} pareado.}
+\centering
+\setlength{\tabcolsep}{3pt}
+\resizebox{\columnwidth}{!}{%
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+Imagens & M $-$ FA & P $-$ M & (M+P) $-$ P & (FA+P) $-$ P \\
+\midrule
+1 & +0,073 \scriptsize[+0,056; +0,090] & +0,044 \scriptsize[+0,022; +0,066] & $-$0,006 \scriptsize[$-$0,019; +0,007] & $-$0,025 \scriptsize[$-$0,042; $-$0,010] \\
+2 & +0,055 \scriptsize[+0,029; +0,080] & +0,046 \scriptsize[+0,025; +0,069] & $-$0,010 \scriptsize[$-$0,024; +0,002] & $-$0,024 \scriptsize[$-$0,042; $-$0,007] \\
+4 & +0,093 \scriptsize[+0,068; +0,119] & +0,018 \scriptsize[$-$0,001; +0,038] & +0,009 \scriptsize[0,000; +0,019] & $-$0,014 \scriptsize[$-$0,029; 0,000] \\
+8 & +0,065 \scriptsize[+0,043; +0,087] & +0,011 \scriptsize[$-$0,010; +0,033] & +0,016 \scriptsize[+0,006; +0,027] & $-$0,004 \scriptsize[$-$0,019; +0,011] \\
+\bottomrule
+\end{tabular}}
+\label{tab:pareado}
+\end{table}
+
+\begin{figure}[!htbp]
+\centering
+\figura{figuras/fig_m3_metodos.png}{0.92\columnwidth}
+\caption{AUROC por imagem ($K=10$) em função do número de imagens normais, com IC de 95\% sombreado. Linhas tracejadas são fusões.}
+\label{fig:metodos}
+\end{figure}
+
+\subsection{Memória rotulada por \emph{patch}}
+A memória rotulada por \emph{patch} foi o melhor método isolado: AUROC de 0,959 com uma única imagem normal, contra 0,915 da memória normal e 0,810 da memória rotulada por imagem, que usa exatamente as mesmas imagens auxiliares. A vantagem sobre a memória normal é significativa com 1 e 2 imagens (+0,044 e +0,046) e diminui com 4 e 8, quando a própria memória normal já cobre melhor a variação do concreto. Os rótulos ajudam sobretudo a reduzir falsos positivos: com uma imagem, no limiar de melhor F1, foram 29 contra 63 da memória normal e 95 do FoundAD, com praticamente o mesmo número de fissuras detectadas (Fig.~\ref{fig:roc}). Assim, \textbf{H4 é confirmada}, com mais força quando há poucas imagens normais.
+
+\begin{figure}[!htbp]
+\centering
+\figura{figuras/fig_m3_roc_1shot.png}{0.85\columnwidth}
+\caption{Curvas ROC com uma imagem normal ($K=10$). A memória rotulada por \emph{patch} domina as demais na faixa de poucos falsos positivos.}
+\label{fig:roc}
+\end{figure}
+
+\subsection{Diversidade e fusão}
+A memória rotulada por \emph{patch} trouxe a diversidade que faltava. Sua correlação com o FoundAD é de 0,63 a 0,68, contra 0,87 a 0,93 da memória normal, e só 22 dos 29 falsos positivos dela coincidem com os do FoundAD (Fig.~\ref{fig:diversidade}). Com isso, a fusão passou a ajudar em parte dos cenários. A fusão da memória normal com a rotulada por \emph{patch} superou a rotulada sozinha com 4 e 8 imagens (+0,009 e +0,016) e atingiu \textbf{0,968} com quatro imagens, o melhor resultado do projeto. A fusão do FoundAD com ela subiu de 0,842 para 0,934 com uma imagem, mas ainda ficou abaixo da memória rotulada sozinha.
+
+Uma varredura \emph{post hoc} do peso $\alpha$ em $\alpha\,z(S^{\mathrm{FA}})+(1-\alpha)\,z(p^{\mathrm{P}})$ confirma a mudança. Antes, com a memória normal, o melhor peso do FoundAD era sempre zero; agora é de 0,05 a 0,30, com ganho máximo de até +0,008. O FoundAD passa a contribuir, mas pouco, porque sua informação já está quase toda na memória.
+
+A memória rasa, por outro lado, não trouxe diversidade: ela tem correlação de 0,94 a 0,95 com a memória da camada 10 e AUROC estatisticamente igual, e sua fusão com o FoundAD repete o padrão de H2. Assim, \textbf{H5 é confirmada para os rótulos por \emph{patch} e refutada para a camada rasa}: o que diversifica a fusão é informação nova sobre a classe fissura, não outra camada do mesmo \emph{encoder}.
+
+\subsection{Comparação com o trabalho anterior}
+No trabalho anterior, a melhor configuração do FoundAD atingiu AUROC de 0,897, após escolher o número de passos de treino no próprio experimento. Aqui, sem nenhum treino, a memória rotulada por \emph{patch} chega a 0,959 com uma imagem normal, e a fusão com a memória normal a 0,968 com quatro. A taxa de erro de ordenação, $1-\mathrm{AUROC}$, cai de 0,103 para 0,032, uma redução de cerca de 70\%. O ganho, porém, tem um custo: a memória rotulada usa 200 imagens auxiliares rotuladas por imagem, enquanto o FoundAD usa só imagens normais.
+
+\subsection{Aplicação à inspeção de manifestações patológicas}
+Na prática, o método funciona como uma etapa de \emph{triagem} antes da análise do engenheiro, não como substituto dela. Para adaptá-lo a uma nova estrutura, basta fotografar uma ou duas regiões da superfície sem defeito e reunir algumas dezenas de fotos rotuladas apenas como ``com'' ou ``sem fissura'', algo que o próprio inspetor faz nas primeiras horas de campo, sem desenhar máscaras. A memória é montada em segundos, sem treino. Com uma imagem normal e o limiar de melhor F1, a memória rotulada por \emph{patch} detectou 269 das 300 fissuras (90\%) e marcou como suspeitas apenas 29 das 300 imagens sem fissura (10\%). Os normais difíceis ensinam explicitamente ao sistema que manchas, juntas e sombras não são fissuras, o que ataca a principal fonte de alarmes falsos na inspeção. Assim, num levantamento com drone ou câmera, a maior parte das fotos íntegras sairia da fila de revisão manual.
+
+Como o escore mede o desvio em relação ao concreto íntegro, e não a forma de uma fissura, o mesmo princípio pode sinalizar outras manifestações patológicas visíveis, como eflorescências, manchas de corrosão e desplacamentos. Essa generalidade explica os falsos positivos da memória só de normais, e a memória rotulada permite restringir o alvo à manifestação de interesse, com exemplos de cada uma. Para avaliar a gravidade de uma fissura e classificar a estrutura, ainda é preciso localizá-la e medir sua abertura, o que exige avaliação por \emph{pixel}.
+
+\subsection{Custo computacional}
+A memória não exige treino. Seu custo está na inferência: com 8 imagens e rotações, a busca compara cada \emph{patch} de teste com 32.768 \emph{patches} normais, o que na GPU T4 leva poucos minutos para todo o teste. Já o FoundAD exige, para cada número de imagens, um treino de 500 passos, que precisa ser repetido a cada mudança de superfície e ainda depende da escolha do momento de parar.
+
+\subsection{Limitações}
+\begin{itemize}
+\item A avaliação é só por imagem, porque não há máscaras. O método indica \emph{se} há anomalia, mas não mede a abertura nem o comprimento da fissura, que são necessários para classificar a gravidade da manifestação patológica.
+\item Não houve validação em campo, em estruturas reais inspecionadas.
+\item Usamos uma única base, um teste balanceado de 600 imagens e uma semente. O script de sorteio do FoundAD embaralha os arquivos na ordem do sistema de arquivos, que muda entre sessões; por isso, as imagens normais da memória podem diferir das usadas no treino do FoundAD. Numa rodada anterior, a memória normal com duas imagens atingiu 0,942, contra 0,912 nesta, o que mostra sensibilidade à escolha das imagens normais.
+\item A memória rotulada usa 200 imagens auxiliares rotuladas, o que sai do cenário estritamente \emph{few-shot} só com normais.
+\item A memória usa rotações de $90^\circ$ que o FoundAD não usa no treino. Parte da vantagem pode vir desse aumento de dados.
+\item As pseudo-fissuras são escolhidas pela distância ao normal e podem incluir \emph{patches} sem fissura.
+\item Como a memória cresce com o número de imagens, um banco muito grande exigiria subamostragem (\emph{coreset}), como no PatchCore.
+\end{itemize}
+
+% ===========================================================================
+\FloatBarrier
+\section{Conclusões}
+
+Comparamos, sobre as mesmas características do DINOv3, duas formas de modelar a normalidade propostas na ICLR 2026: o projetor aprendido do FoundAD e a recuperação em memória do MRAD, adaptada aqui ao cenário \emph{few-shot}. Na detecção de fissuras em concreto da SDNET2018, a memória de \emph{patches} normais superou o FoundAD em todos os cenários, sem treino. A fusão dos dois não ajudou, porque medem a mesma coisa e erram nas mesmas imagens.
+
+A diversidade veio de informação nova sobre a classe fissura. A memória rotulada por \emph{patch} que propomos, montada sem máscaras a partir de imagens rotuladas só por imagem, atingiu AUROC de 0,959 com uma única imagem normal. Somada à memória normal, chegou a 0,968, contra 0,897 da melhor configuração do FoundAD. Mudar de camada no mesmo \emph{encoder}, por outro lado, quase não acrescentou informação.
+
+Isso responde às perguntas de pesquisa. A recuperação em memória aproveita melhor o \emph{encoder} de fundação do que um projetor treinado com poucas imagens, e uma fusão só ganha quando um escore traz informação que o outro não tem. Para a engenharia civil, um sistema de triagem de fissuras pode ser adaptado a cada estrutura com uma ou duas fotos da superfície íntegra e algumas dezenas de fotos rotuladas, sem máscaras e sem treino, o que apoia a inspeção visual de manifestações patológicas.
+
+Como trabalhos futuros, propomos:
+\begin{itemize}
+\item comparar os pseudo-rótulos com rótulos reais por \emph{patch}, usando bases com máscaras, como a DeepCrack \citeabnt{LIU et al., 2019};
+\item avaliar com um teste maior, numa única superfície e na proporção real entre imagens com e sem fissura;
+\item subamostragem do banco (\emph{coreset}) para memórias grandes;
+\item avaliar a transferência entre superfícies da SDNET2018, construindo a memória numa superfície e testando em outra;
+\item validar o método em campo, em inspeções de pontes e edificações, e estendê-lo a outras manifestações patológicas, como eflorescência e corrosão.
+\end{itemize}
+
+% ===========================================================================
+\FloatBarrier
+\section*{Referências}
+% Padrão ABNT (NBR 6023), em ordem alfabética.
+{\small
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{4pt}
+\raggedright
+
+ASSOCIAÇÃO BRASILEIRA DE NORMAS TÉCNICAS. \textbf{NBR 9452}: inspeção de pontes, viadutos e passarelas de concreto: procedimento. Rio de Janeiro: ABNT, 2019.
+
+BERGMANN, P.; FAUSER, M.; SATTLEGGER, D.; STEGER, C. MVTec AD: a comprehensive real-world dataset for unsupervised anomaly detection. In: IEEE/CVF CONFERENCE ON COMPUTER VISION AND PATTERN RECOGNITION (CVPR), 2019, Long Beach. \textbf{Proceedings} [...]. Piscataway: IEEE, 2019. p. 9592--9600.
+
+CHA, Y.-J.; CHOI, W.; BÜYÜKÖZTÜRK, O. Deep learning-based crack damage detection using convolutional neural networks. \textbf{Computer-Aided Civil and Infrastructure Engineering}, v. 32, n. 5, p. 361--378, 2017.
+
+DAMM, S.; LASZKIEWICZ, M.; LEDERER, J.; FISCHER, A. AnomalyDINO: boosting patch-based few-shot anomaly detection with DINOv2. In: IEEE/CVF WINTER CONFERENCE ON APPLICATIONS OF COMPUTER VISION (WACV), 2025, Tucson. \textbf{Proceedings} [...]. Piscataway: IEEE, 2025.
+
+DORAFSHAN, S.; THOMAS, R. J.; MAGUIRE, M. SDNET2018: an annotated image dataset for non-contact concrete crack detection using deep convolutional neural networks. \textbf{Data in Brief}, v. 21, p. 1664--1668, 2018.
+
+DOSOVITSKIY, A. et al. An image is worth 16x16 words: transformers for image recognition at scale. In: INTERNATIONAL CONFERENCE ON LEARNING REPRESENTATIONS (ICLR), 9., 2021. \textbf{Proceedings} [...]. 2021.
+
+HENDRYCKS, D.; GIMPEL, K. Gaussian error linear units (GELUs). \textbf{arXiv preprint}, arXiv:1606.08415, 2016.
+
+JEONG, J. et al. WinCLIP: zero-/few-shot anomaly classification and segmentation. In: IEEE/CVF CONFERENCE ON COMPUTER VISION AND PATTERN RECOGNITION (CVPR), 2023, Vancouver. \textbf{Proceedings} [...]. Piscataway: IEEE, 2023. p. 19606--19616.
+
+LI, C.-L.; SOHN, K.; YOON, J.; PFISTER, T. CutPaste: self-supervised learning for anomaly detection and localization. In: IEEE/CVF CONFERENCE ON COMPUTER VISION AND PATTERN RECOGNITION (CVPR), 2021. \textbf{Proceedings} [...]. Piscataway: IEEE, 2021. p. 9664--9674.
+
+LI, Y.; YANG, X.; ZHANG, J.; TIAN, S.; LIAO, J.; LIU, F. PIRN: prototypical-based intra-modal reconstruction with normality communication for multi-modal anomaly detection. In: INTERNATIONAL CONFERENCE ON LEARNING REPRESENTATIONS (ICLR), 14., 2026, Rio de Janeiro. \textbf{Proceedings} [...]. 2026.
+
+LIU, Y.; YAO, J.; LU, X.; XIE, R.; LI, L. DeepCrack: a deep hierarchical feature learning architecture for crack segmentation. \textbf{Neurocomputing}, v. 338, p. 139--153, 2019.
+
+LOSHCHILOV, I.; HUTTER, F. Decoupled weight decay regularization. In: INTERNATIONAL CONFERENCE ON LEARNING REPRESENTATIONS (ICLR), 7., 2019, New Orleans. \textbf{Proceedings} [...]. 2019.
+
+OQUAB, M. et al. DINOv2: learning robust visual features without supervision. \textbf{Transactions on Machine Learning Research}, 2024.
+
+ROTH, K.; PEMULA, L.; ZEPEDA, J.; SCHÖLKOPF, B.; BROX, T.; GEHLER, P. Towards total recall in industrial anomaly detection. In: IEEE/CVF CONFERENCE ON COMPUTER VISION AND PATTERN RECOGNITION (CVPR), 2022, New Orleans. \textbf{Proceedings} [...]. Piscataway: IEEE, 2022. p. 14318--14328.
+
+SIMÉONI, O. et al. DINOv3. \textbf{arXiv preprint}, arXiv:2508.10104, 2025.
+
+XU, C.; LV, C.; CHEN, Q.; ZHANG, F.; ZHANG, Z. MRAD: zero-shot anomaly detection with memory-driven retrieval. In: INTERNATIONAL CONFERENCE ON LEARNING REPRESENTATIONS (ICLR), 14., 2026, Rio de Janeiro. \textbf{Proceedings} [...]. 2026.
+
+ZHAI, G.; ZHOU, Y.; DENG, X.; HECKLER-KRAM, L.; NAVAB, N.; BUSAM, B. Foundation visual encoders are secretly few-shot anomaly detectors. In: INTERNATIONAL CONFERENCE ON LEARNING REPRESENTATIONS (ICLR), 14., 2026, Rio de Janeiro. \textbf{Proceedings} [...]. 2026.
+}
+
+\end{document}
