@@ -45,17 +45,17 @@ Brasília, Brasil \\
 \maketitle
 
 \begin{abstract}
-A inspeção de fissuras em concreto com redes neurais supervisionadas exige muitas imagens anotadas de defeitos, que são caras e raras. A detecção de anomalias com poucas amostras (\emph{few-shot anomaly detection}) evita esse custo, porque aprende apenas com imagens normais. Este trabalho combina duas abordagens publicadas na ICLR 2026 para esse cenário. A primeira é o FoundAD, que treina um projetor leve sobre um \emph{encoder} de fundação congelado (DINOv3). A segunda é a recuperação em memória do MRAD, que substitui o ajuste paramétrico pela comparação direta com exemplos guardados. Propomos uma memória de \emph{patches} normais, uma memória rotulada em nível de imagem e a fusão de ambas com o FoundAD, todas sobre as mesmas características. Na SDNET2018, com 600 imagens de teste, a memória de \emph{patches}, sem nenhum treino, superou o FoundAD em todos os cenários: AUROC de 0,913 contra 0,842 com uma imagem normal e de 0,942 contra 0,857 com duas, com intervalos de confiança que excluem a igualdade. A fusão não trouxe ganho adicional, porque os dois escores são fortemente correlacionados e os erros do método de memória são quase um subconjunto dos erros do FoundAD. Para fissuras em concreto, o desempenho vem da representação do \emph{encoder} de fundação, e a recuperação em memória a explora melhor que um projetor treinado com poucas imagens.
+A inspeção de fissuras em concreto com redes neurais supervisionadas exige muitas imagens anotadas de defeitos, que são caras e raras. A detecção de anomalias com poucas amostras (\emph{few-shot anomaly detection}) evita esse custo, porque aprende apenas com imagens normais. Este trabalho combina duas abordagens publicadas na ICLR 2026 para esse cenário. A primeira é o FoundAD, que treina um projetor leve sobre um \emph{encoder} de fundação congelado (DINOv3). A segunda é a recuperação em memória do MRAD, que substitui o ajuste paramétrico pela comparação direta com exemplos guardados. Propomos uma memória de \emph{patches} normais, uma memória rotulada em nível de imagem e a fusão de ambas com o FoundAD, todas sobre as mesmas características. Na SDNET2018, com 600 imagens de teste, a memória de \emph{patches}, sem nenhum treino, superou o FoundAD em todos os cenários: AUROC de 0,913 contra 0,842 com uma imagem normal e de 0,942 contra 0,857 com duas, com intervalos de confiança que excluem a igualdade. A fusão não trouxe ganho adicional, porque os dois escores são fortemente correlacionados e os erros do método de memória são quase um subconjunto dos erros do FoundAD. Para fissuras em concreto, o desempenho vem da representação do \emph{encoder} de fundação, e a recuperação em memória a explora melhor que um projetor treinado com poucas imagens. O resultado viabiliza uma etapa de triagem automática na inspeção visual de manifestações patológicas, adaptável a cada estrutura com uma ou duas fotos da superfície íntegra.
 \end{abstract}
 
 \begin{IEEEkeywords}
-few-shot anomaly detection, foundation models, recuperação em memória, DINOv3, detecção de fissuras, concreto
+few-shot anomaly detection, foundation models, recuperação em memória, DINOv3, detecção de fissuras, manifestações patológicas, inspeção de estruturas de concreto
 \end{IEEEkeywords}
 
 % ===========================================================================
 \section{Introdução}
 
-Fissuras são um dos primeiros sinais de deterioração em estruturas de concreto, e detectá-las cedo reduz custos de manutenção e riscos à segurança. Redes neurais convolucionais classificam bem imagens com e sem fissura \citeabnt{CHA; CHOI; BÜYÜKÖZTÜRK, 2017}, mas são supervisionadas. Elas precisam de milhares de exemplos rotulados de defeitos e tendem a perder desempenho quando mudam a superfície, a iluminação ou a câmera. Em um novo cenário de inspeção, obter fotos de concreto \emph{sem} defeito é fácil. Reunir e anotar fotos de defeitos é caro.
+As fissuras estão entre as manifestações patológicas mais frequentes nas estruturas de concreto e costumam ser o primeiro sinal visível de problemas como retração, sobrecarga, recalques e corrosão de armaduras. Detectá-las cedo reduz os custos de manutenção e os riscos à segurança. No Brasil, a inspeção de obras de arte especiais é feita sobretudo de forma visual, com registro fotográfico das anomalias \citeabnt{ABNT, 2019}. Em estruturas extensas, isso gera milhares de fotos para o engenheiro analisar, um trabalho lento, caro e sujeito à subjetividade do inspetor. Redes neurais convolucionais classificam bem imagens com e sem fissura \citeabnt{CHA; CHOI; BÜYÜKÖZTÜRK, 2017}, mas são supervisionadas. Elas precisam de milhares de exemplos rotulados de defeitos e tendem a perder desempenho quando mudam a superfície, a iluminação ou a câmera. Em um novo cenário de inspeção, obter fotos de concreto \emph{sem} defeito é fácil. Reunir e anotar fotos de defeitos é caro. Isso vale sobretudo porque cada estrutura tem concreto, textura, acabamento e iluminação próprios.
 
 A detecção de anomalias com poucas amostras (\emph{few-shot anomaly detection}) aprende o que é ``normal'' a partir de poucas imagens sem defeito. Na ICLR 2026, duas linhas para esse problema se destacam. O \textbf{FoundAD} \citeabnt{ZHAI et al., 2026} mostra que \emph{encoders} visuais de fundação, como o DINOv3 \citeabnt{SIMÉONI et al., 2025}, já codificam uma noção de normalidade. O método treina um projetor leve que ``corrige'' características anômalas e usa o erro de correção como escore. O \textbf{MRAD} \citeabnt{XU et al., 2026} segue o caminho oposto: dispensa o ajuste paramétrico e calcula o escore por \emph{recuperação em memória}, comparando a amostra com exemplos guardados.
 
@@ -68,6 +68,7 @@ Em trabalho anterior deste projeto, aplicamos o FoundAD à detecção de fissura
 \item Adaptamos a recuperação em memória do MRAD, originalmente \emph{zero-shot} e baseada no CLIP, para o cenário \emph{few-shot} sobre o DINOv3. Para isso, criamos (i) uma memória de \emph{patches} normais e (ii) uma memória rotulada em nível de imagem, construída com imagens auxiliares rotuladas só por imagem.
 \item Propomos e avaliamos a fusão desses escores com o do FoundAD, sem nenhum treino adicional.
 \item Comparamos as abordagens de forma controlada, com o mesmo \emph{encoder}, a mesma camada, as mesmas imagens de treino e o mesmo teste. Reportamos intervalos de confiança e diferenças pareadas por \emph{bootstrap} e analisamos a complementaridade dos escores.
+\item Discutimos o uso do método como etapa de triagem na inspeção de manifestações patológicas em estruturas de concreto.
 \item Disponibilizamos um caderno Colab separado e reprodutível com todo o experimento.
 \end{itemize}
 
@@ -320,12 +321,18 @@ Sozinha, a memória rotulada em nível de imagem atingiu AUROC de 0,810, abaixo 
 
 A diferença em relação à memória de \emph{patches} sozinha é pequena, e os intervalos incluem zero com 1 e 8 imagens. Assim, \textbf{H3 é confirmada apenas parcialmente}: imagens auxiliares rotuladas trazem alguma informação útil, mas, no formato em nível de imagem, não superam a memória de \emph{patches}.
 
+\subsection{Aplicação à inspeção de manifestações patológicas}
+Na prática, o método funciona como uma etapa de \emph{triagem} antes da análise do engenheiro, não como substituto dela. Para adaptá-lo a uma nova estrutura, basta fotografar uma ou duas regiões da superfície sem defeito. A memória é montada em segundos, sem treino e sem especialista em aprendizado de máquina. Com duas imagens normais e o limiar de Youden, a memória de \emph{patches} detectou 268 das 300 fissuras (89\%) e marcou como suspeitas apenas 36 das 300 imagens sem fissura (12\%). Assim, num levantamento com drone ou câmera, a maior parte das fotos íntegras sairia da fila de revisão manual, e quase nove em cada dez fissuras seriam encaminhadas ao inspetor.
+
+Como o escore mede o desvio em relação ao concreto íntegro, e não a forma de uma fissura, o mesmo princípio pode sinalizar outras manifestações patológicas visíveis, como eflorescências, manchas de corrosão e desplacamentos. Essa generalidade, porém, também explica parte dos falsos positivos: juntas, sujeira e sombras também fogem do ``normal''. Para avaliar a gravidade de uma fissura e classificar a estrutura, ainda é preciso localizá-la e medir sua abertura, o que exige avaliação por \emph{pixel}.
+
 \subsection{Custo computacional}
 A memória não exige treino. Seu custo está na inferência: com 8 imagens e rotações, a busca compara cada \emph{patch} de teste com 32.768 \emph{patches} normais, o que na GPU T4 leva poucos minutos para todo o teste. Já o FoundAD exige, para cada número de imagens, um treino de 500 passos, que precisa ser repetido a cada mudança de superfície e ainda depende da escolha do momento de parar.
 
 \subsection{Limitações}
 \begin{itemize}
-\item A avaliação é só por imagem, porque não há máscaras.
+\item A avaliação é só por imagem, porque não há máscaras. O método indica \emph{se} há anomalia, mas não mede a abertura nem o comprimento da fissura, que são necessários para classificar a gravidade da manifestação patológica.
+\item Não houve validação em campo, em estruturas reais inspecionadas.
 \item Usamos uma única base e uma semente para o sorteio das imagens normais.
 \item A memória usa rotações de $90^\circ$ que o FoundAD não usa no treino. Parte da vantagem pode vir desse aumento de dados.
 \item A memória rotulada usa apenas o nível de imagem.
@@ -340,13 +347,14 @@ Comparamos, sobre as mesmas características do DINOv3, duas formas de modelar a
 
 A fusão dos dois escores não melhorou o resultado, porque eles são fortemente correlacionados e os erros da memória são quase um subconjunto dos erros do FoundAD. A memória rotulada inspirada no MRAD ajudou só marginalmente.
 
-Isso responde à pergunta de pesquisa. Para inspeção de fissuras com pouquíssimos dados, o ganho vem do \emph{encoder} de fundação, e a recuperação direta em memória o aproveita melhor que um projetor treinado, além de ser mais simples, mais estável e mais barata.
+Isso responde à pergunta de pesquisa. Para inspeção de fissuras com pouquíssimos dados, o ganho vem do \emph{encoder} de fundação, e a recuperação direta em memória o aproveita melhor que um projetor treinado, além de ser mais simples, mais estável e mais barata. Para a engenharia civil, isso significa que um sistema de triagem de fissuras pode ser adaptado a cada nova estrutura com uma ou duas fotos da superfície íntegra, o que apoia a inspeção visual de manifestações patológicas sem exigir bases rotuladas de defeitos.
 
 Como trabalhos futuros, propomos:
 \begin{itemize}
 \item uma memória rotulada em nível de \emph{patch} com bases que têm máscaras, como a DeepCrack \citeabnt{LIU et al., 2019};
 \item subamostragem do banco (\emph{coreset}) para memórias grandes;
-\item avaliar a transferência entre superfícies da SDNET2018, construindo a memória numa superfície e testando em outra.
+\item avaliar a transferência entre superfícies da SDNET2018, construindo a memória numa superfície e testando em outra;
+\item validar o método em campo, em inspeções de pontes e edificações, e estendê-lo a outras manifestações patológicas, como eflorescência e corrosão.
 \end{itemize}
 
 % ===========================================================================
@@ -357,6 +365,8 @@ Como trabalhos futuros, propomos:
 \setlength{\parindent}{0pt}
 \setlength{\parskip}{4pt}
 \raggedright
+
+ASSOCIAÇÃO BRASILEIRA DE NORMAS TÉCNICAS. \textbf{NBR 9452}: inspeção de pontes, viadutos e passarelas de concreto: procedimento. Rio de Janeiro: ABNT, 2019.
 
 BERGMANN, P.; FAUSER, M.; SATTLEGGER, D.; STEGER, C. MVTec AD: a comprehensive real-world dataset for unsupervised anomaly detection. In: IEEE/CVF CONFERENCE ON COMPUTER VISION AND PATTERN RECOGNITION (CVPR), 2019, Long Beach. \textbf{Proceedings} [...]. Piscataway: IEEE, 2019. p. 9592--9600.
 
