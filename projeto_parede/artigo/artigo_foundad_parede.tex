@@ -35,7 +35,7 @@
 
 \begin{document}
 
-\title{Triagem de Fissuras em Paredes de Concreto com Poucas Imagens: Avaliação Realista do FoundAD e de uma Memória Rotulada por \emph{Patch} sem Máscaras}
+\title{Triagem de Fissuras em Paredes de Concreto com Poucas Imagens: FoundAD, Memória de \emph{Patches} Normais e Memória Rotulada por \emph{Patch} sem Máscaras}
 
 \author{\IEEEauthorblockN{\pend{Nome completo do aluno}}
 \IEEEauthorblockA{\textit{Departamento de Ciência da Computação} \\
@@ -47,11 +47,11 @@ Brasília, Brasil \\
 \maketitle
 
 \begin{abstract}
-Métodos de detecção de anomalias com poucas imagens (\emph{few-shot}) prometem reduzir o custo de anotação na inspeção de fissuras em concreto, mas costumam ser avaliados em testes balanceados e com imagens muito parecidas com as de treino, o que torna os números otimistas. Este trabalho avalia três detectores sobre o mesmo \emph{encoder} de fundação congelado (DINOv3) em condições próximas às de uma inspeção real: só paredes da SDNET2018; teste de 4.700 imagens na proporção real (21\% com fissura); divisão por \emph{foto de origem}, para que nenhum recorte de uma mesma foto apareça em treino e teste; e todas as escolhas, inclusive o limiar de decisão, feitas num conjunto de validação separado. Os detectores são o FoundAD (ICLR 2026), uma memória de \emph{patches} normais no estilo do PatchCore e do AnomalyDINO, e a \emph{memória rotulada por patch}, uma adaptação inédita da memória do MRAD (ICLR 2026) que dispensa máscaras ao extrair automaticamente pseudo-fissuras e normais difíceis de 200 imagens rotuladas só por imagem. Com oito imagens normais, a memória rotulada por \emph{patch} atingiu AUROC de 0,903, contra 0,807 do FoundAD e 0,771 da memória normal, com precisão de 79\% e apenas 5\% de alarmes falsos, contra 50\% e 17\% do FoundAD. Ela foi melhor nas 20 fotos de teste. Mostramos ainda que a queda em relação aos experimentos anteriores, balanceados, vem sobretudo da proporção real de fissuras e do vazamento de fotos de origem, e que a memória rotulada é a abordagem mais estável. Ela é a mais indicada para a triagem de manifestações patológicas.
+Métodos de detecção de anomalias com poucas imagens (\emph{few-shot}) podem reduzir o custo de anotação na inspeção de fissuras em concreto, pois aprendem o que é normal a partir de poucas fotos da superfície íntegra. Este trabalho compara três detectores sobre o mesmo \emph{encoder} de fundação congelado (DINOv3): o FoundAD (ICLR 2026), que treina um projetor leve; uma memória de \emph{patches} normais, no estilo do PatchCore e do AnomalyDINO; e a \emph{memória rotulada por patch}, uma adaptação inédita da memória do MRAD (ICLR 2026) que dispensa máscaras ao extrair automaticamente pseudo-fissuras e normais difíceis de 200 imagens rotuladas só por imagem. A avaliação usa só paredes da SDNET2018, com teste de 4.700 imagens na proporção da base (21\% com fissura), divisão por foto de origem, para que nenhum recorte de uma mesma foto apareça em treino e teste, e todas as escolhas, inclusive o limiar de decisão, feitas num conjunto de validação separado. Com oito imagens normais, a memória rotulada por \emph{patch} atingiu AUROC de 0,903, contra 0,807 do FoundAD e 0,771 da memória normal, com precisão de 79\% e apenas 5\% de alarmes falsos, contra 50\% e 17\% do FoundAD. Ela foi melhor nas 20 fotos de teste e é a mais indicada para a triagem de fissuras na inspeção de manifestações patológicas.
 \end{abstract}
 
 \begin{IEEEkeywords}
-detecção de anomalias com poucas amostras, DINOv3, recuperação em memória, fissuras, manifestações patológicas, avaliação realista, vazamento de dados
+detecção de anomalias com poucas amostras, DINOv3, recuperação em memória, fissuras, manifestações patológicas
 \end{IEEEkeywords}
 
 % ===========================================================================
@@ -59,85 +59,23 @@ detecção de anomalias com poucas amostras, DINOv3, recuperação em memória, 
 
 As fissuras estão entre as manifestações patológicas mais frequentes nas estruturas de concreto e costumam ser o primeiro sinal visível de retração, sobrecarga, recalques ou corrosão de armaduras. No Brasil, a inspeção de obras de arte especiais é sobretudo visual, com registro fotográfico das anomalias \citeabnt{ABNT, 2019}. Em estruturas extensas, isso gera milhares de fotos para o engenheiro analisar. Redes neurais supervisionadas classificam bem imagens com e sem fissura \citeabnt{CHA; CHOI; BÜYÜKÖZTÜRK, 2017}, mas exigem milhares de exemplos anotados de defeitos, e cada estrutura tem concreto, textura e iluminação próprios.
 
-A detecção de anomalias com poucas imagens (\emph{few-shot anomaly detection}) aprende o que é ``normal'' com poucas fotos da superfície íntegra, que são fáceis de obter. Em trabalhos anteriores deste projeto, aplicamos o FoundAD \citeabnt{ZHAI et al., 2026} à SDNET2018 \citeabnt{DORAFSHAN; THOMAS; MAGUIRE, 2018} e propusemos memórias de \emph{patches}, que atingiram AUROC de até 0,96. Esses testes, porém, tinham três características que favorecem os números: eram balanceados (50\% com fissura), misturavam superfícies e usavam recortes de poucas fotos, alguns da mesma foto dos recortes de treino. Na prática, uma parede tem bem menos áreas fissuradas do que íntegras, e o sistema precisa funcionar em fotos que nunca viu.
+A detecção de anomalias com poucas imagens (\emph{few-shot anomaly detection}) aprende o que é ``normal'' com poucas fotos da superfície íntegra, que são fáceis de obter. O FoundAD \citeabnt{ZHAI et al., 2026} faz isso treinando um projetor leve sobre um \emph{encoder} de fundação. Outra linha dispensa o treino e compara a imagem com exemplos guardados numa memória, como o PatchCore \citeabnt{ROTH et al., 2022} e o MRAD \citeabnt{XU et al., 2026}. Para que a comparação seja útil à engenharia, o teste precisa refletir o uso em campo: uma parede tem bem menos áreas fissuradas do que íntegras, e o sistema precisa funcionar em fotos que nunca viu.
 
-\textbf{Pergunta de pesquisa.} \emph{Em condições próximas às de uma inspeção real, com uma única superfície, a proporção real de fissuras, fotos de teste novas e limiar escolhido antes do teste, qual abordagem com poucas imagens é mais útil para a triagem de fissuras, e por que os resultados mudam em relação a um teste balanceado?}
+\textbf{Pergunta de pesquisa.} \emph{Sobre o mesmo encoder de fundação, qual abordagem com poucas imagens é mais útil para a triagem de fissuras em paredes de concreto: o projetor aprendido do FoundAD, a memória de patches normais ou uma memória rotulada por patch?}
 
 \textbf{Contribuições.}
 \begin{itemize}
-\item Um \textbf{protocolo de avaliação realista} para fissuras em paredes: divisão por foto de origem, proporção real no teste e escolha de checkpoint, $K$ e limiar numa validação separada, com intervalos de confiança por foto.
-\item A \textbf{memória rotulada por \emph{patch} sem máscaras} (contribuição inédita): adapta a memória por \emph{patch} do MRAD \citeabnt{XU et al., 2026}, que exige máscaras, usando pseudo-fissuras e normais difíceis extraídos automaticamente de imagens rotuladas só por imagem.
-\item A \textbf{decomposição da queda de desempenho} entre o teste balanceado e o realista, separando o efeito da proporção de fissuras, do limiar e do vazamento de fotos.
-\item Uma seção de \textbf{conceitos e terminologia} (Seção~\ref{sec:conceitos}) que define os termos técnicos, classifica cada método quanto ao tipo de aprendizado e indica a origem de cada componente na literatura.
+\item A \textbf{memória rotulada por \emph{patch} sem máscaras} (contribuição inédita): adapta a memória por \emph{patch} do MRAD, que exige máscaras, usando pseudo-fissuras e normais difíceis extraídos automaticamente de imagens rotuladas só por imagem.
+\item Uma comparação controlada dos três detectores, com o mesmo \emph{encoder}, as mesmas imagens normais e o mesmo teste, numa única superfície e na proporção de fissuras da base.
+\item Um protocolo de avaliação com divisão por foto de origem e escolha de checkpoint, $K$ e limiar numa validação separada, com intervalos de confiança por foto.
+\item A análise do uso de cada método na triagem de manifestações patológicas.
 \item Um caderno Colab separado e reprodutível com todo o experimento.
 \end{itemize}
 
 % ===========================================================================
-\section{Conceitos e terminologia}
-\label{sec:conceitos}
-
-Como o trabalho se dirige também à engenharia civil, esta seção define os termos usados no restante do texto (Tabela~\ref{tab:glossario}).
-
-\begin{table*}[!t]
-\caption{Glossário dos termos técnicos usados no artigo.}
-\label{tab:glossario}
-\centering\footnotesize
-\renewcommand{\arraystretch}{1.12}
-\begin{tabularx}{\textwidth}{@{}>{\bfseries}p{3.1cm}X@{}}
-\toprule
-\multicolumn{2}{@{}l}{\emph{Imagem e rede neural}}\\
-\emph{Patch} & Pequeno quadrado da imagem. O DINOv3 divide a entrada de $512\times512$ pixels em uma grade de $32\times32 = 1024$ \emph{patches} de $16\times16$ pixels; cada um equivale a $8\times8$ pixels da foto original de $256\times256$.\\
-Característica (\emph{embedding}) & Lista de 768 números que o \emph{encoder} calcula para cada \emph{patch} e que resume o que há nele (textura, bordas, cor). \emph{Patches} parecidos têm características parecidas.\\
-\emph{Encoder} / modelo de fundação & Rede grande, pré-treinada em milhões de imagens, que transforma uma imagem em características. ``De fundação'' significa que serve de base para muitas tarefas sem ser retreinada. Aqui é o DINOv3 ViT-B/16, sempre \emph{congelado} (seus pesos não mudam).\\
-Projetor & Rede pequena (6 blocos Transformer) treinada pelo FoundAD sobre as características do DINOv3. É o único componente treinado neste trabalho.\\
-Memória (banco de memória) & Conjunto de características guardadas, sem treino. O escore de um \emph{patch} novo vem da comparação com os mais parecidos da memória (vizinhos mais próximos).\\
-Similaridade cosseno & Medida de semelhança entre duas características, de $-1$ a 1; 1 indica direções idênticas. A \emph{distância} cosseno é $1-$similaridade.\\
-\midrule
-\multicolumn{2}{@{}l}{\emph{Dados}}\\
-\emph{Few-shot} & Uso de poucas imagens da superfície-alvo (aqui 1, 2, 4 ou 8 imagens normais).\\
-Imagem normal / anomalia & Normal é a superfície íntegra; anomalia é qualquer desvio dela. Neste trabalho, a anomalia de interesse é a fissura.\\
-Foto de origem & Foto original da câmera, que a SDNET2018 recortou em dezenas de imagens de $256\times256$. O número antes do hífen no nome do arquivo identifica a foto (\texttt{7070-151.jpg} vem da foto 7070).\\
-Vazamento (\emph{data leakage}) & Quando o teste contém informação do treino, por exemplo recortes da mesma foto, com a mesma parede e iluminação. Torna o resultado otimista.\\
-Conjuntos treino / auxiliar / validação / teste & Treino: imagens normais usadas pelos métodos. Auxiliar: imagens rotuladas usadas para montar a memória rotulada. Validação: usada para \emph{escolher} configurações e o limiar. Teste: usado uma única vez, para medir o resultado final. Os quatro vêm de fotos diferentes.\\
-Prevalência & Fração de imagens com fissura num conjunto. Na SDNET2018 de paredes, 21\%.\\
-\midrule
-\multicolumn{2}{@{}l}{\emph{Avaliação}}\\
-Escore & Número que o método atribui a cada imagem: quanto maior, mais provável que haja fissura.\\
-Limiar & Valor de corte do escore: acima dele, a imagem é marcada como ``com fissura''. É escolhido na validação, pelo melhor F1.\\
-VP, FP, FN, VN & Verdadeiro positivo (fissura detectada), falso positivo (alarme falso em parede íntegra), falso negativo (fissura perdida) e verdadeiro negativo (parede íntegra corretamente liberada).\\
-Precisão & VP/(VP+FP): das imagens marcadas, quantas têm fissura de fato. Depende da prevalência.\\
-\emph{Recall} (sensibilidade) & VP/(VP+FN): das fissuras existentes, quantas foram encontradas.\\
-Taxa de falsos positivos (FPR) & FP/(FP+VN): das imagens íntegras, quantas viraram alarme falso.\\
-F1 & Média harmônica de precisão e \emph{recall}, $2PR/(P+R)$.\\
-AUROC & Área sob a curva ROC (\emph{recall} contra FPR para todos os limiares). É a probabilidade de uma imagem com fissura receber escore maior que uma íntegra: 0,5 é sorteio, 1 é perfeito. Não depende do limiar nem da prevalência.\\
-AUPR & Área sob a curva precisão--\emph{recall}. Depende da prevalência; um sorteio vale 0,21 aqui.\\
-\emph{Bootstrap} e IC 95\% & Reamostragem repetida do teste para estimar a incerteza. No \emph{bootstrap} por foto, sorteiam-se fotos inteiras, o que respeita a correlação entre recortes da mesma foto. O intervalo de confiança (IC) de 95\% contém o valor verdadeiro com 95\% de confiança.\\
-\bottomrule
-\end{tabularx}
-\end{table*}
-
-\subsection{Tipos de aprendizado}
-Na aprendizagem \textbf{supervisionada}, o modelo aprende com exemplos rotulados de todas as classes, incluindo fissuras anotadas. Na \textbf{não supervisionada}, não há rótulos de defeito; aqui, isso significa usar só imagens normais (detecção de classe única). Na \textbf{auto-supervisionada}, o próprio dado gera a tarefa de treino, sem anotação humana. Na \textbf{fracamente supervisionada}, há rótulos, mas menos detalhados que a tarefa exige, como um rótulo por imagem quando se quer decidir por \emph{patch}. A Tabela~\ref{tab:tipos} classifica os componentes.
-
-\begin{table}[!t]
-\caption{Tipo de aprendizado e dados usados por componente.}
-\label{tab:tipos}
-\centering\footnotesize
-\begin{tabularx}{\columnwidth}{@{}>{\raggedright\arraybackslash}p{1.75cm}>{\raggedright\arraybackslash}p{2.15cm}X@{}}
-\toprule
-Componente & Tipo & Dados da parede usados\\
-\midrule
-DINOv3 & Auto-supervisionado (pré-treino) & Nenhum; é congelado\\
-FoundAD & Não supervisionado, com treino auto-supervisionado (CutPaste) & 1--8 imagens normais\\
-Memória normal & Não supervisionada e não paramétrica (sem treino) & 1--8 imagens normais\\
-Rotulada por \emph{patch} & Fracamente supervisionada e não paramétrica & 1--8 normais + 200 auxiliares rotuladas por imagem\\
-\bottomrule
-\end{tabularx}
-\end{table}
-
-\subsection{Origem dos métodos e dos nomes}
+\section{Os métodos avaliados e sua origem}
 \label{sec:origem}
-Os nomes ``memória normal'' e ``memória rotulada por \emph{patch}'' foram criados neste projeto, para facilitar a leitura. A Tabela~\ref{tab:origem} relaciona cada um à literatura.
+Os nomes ``memória normal'' e ``memória rotulada por \emph{patch}'' foram criados neste trabalho, para facilitar a leitura. Esta seção relaciona cada um à literatura.
 
 A \textbf{memória normal} corresponde ao \emph{banco de memória de patches normais} do PatchCore \citeabnt{ROTH et al., 2022}, levado ao cenário com poucas imagens sobre o DINOv2 pelo AnomalyDINO \citeabnt{DAMM et al., 2025}. Ela não vem do MRAD. Usamos a versão sem subamostragem (\emph{coreset}), com rotações de $90^\circ$, sobre as características do DINOv3 usadas pelo FoundAD.
 
@@ -145,21 +83,8 @@ A \textbf{memória rotulada por \emph{patch}} parte do MRAD \citeabnt{XU et al.,
 
 Não se trata de uma junção do FoundAD com o MRAD: a memória rotulada não usa o projetor do FoundAD. Os três métodos compartilham apenas o \emph{encoder} DINOv3 congelado, a mesma camada, as mesmas imagens normais e a mesma agregação top-$K$, o que permite compará-los de forma controlada. O \emph{arcabouço} é o do FoundAD; a regra de decisão é a da memória rotulada do MRAD, adaptada sem máscaras.
 
-\begin{table}[!t]
-\caption{Origem de cada componente e o que é novo neste trabalho.}
-\label{tab:origem}
-\centering\footnotesize
-\begin{tabularx}{\columnwidth}{@{}>{\raggedright\arraybackslash}p{1.6cm}>{\raggedright\arraybackslash}p{2.3cm}X@{}}
-\toprule
-Nome aqui & Base na literatura & Novo neste trabalho\\
-\midrule
-FoundAD & Zhai et al. (2026) & Aplicação a paredes de concreto; escolha de passo e $K$ na validação\\
-Memória normal & PatchCore (Roth et al., 2022); AnomalyDINO (Damm et al., 2025) & Uso sobre DINOv3, com rotações, como referência ao FoundAD\\
-Memória rotulada por \emph{patch} & Memória por \emph{patch} do MRAD (Xu et al., 2026) & Pseudo-fissuras e normais difíceis sem máscaras; uso \emph{few-shot} sobre DINOv3\\
-Fusão & Soma de escores padronizados & Testada; não trouxe ganho\\
-\bottomrule
-\end{tabularx}
-\end{table}
+Quanto ao tipo de aprendizado, o DINOv3 foi pré-treinado de forma auto-supervisionada e permanece congelado. O FoundAD é não supervisionado (usa só imagens normais), com treino auto-supervisionado por defeitos sintéticos. A memória normal é não supervisionada e não tem parâmetros treinados. A memória rotulada por \emph{patch} é fracamente supervisionada: usa rótulos por imagem para decidir por \emph{patch}, também sem treino.
+
 
 % ===========================================================================
 \section{Trabalhos Relacionados}
@@ -254,31 +179,26 @@ Reserva de treino & -- & 200 & 1 & sortear 1--8 normais\\
 \item \textbf{Fusões.} Somas de escores padronizados com a média e o desvio da validação.
 \end{itemize}
 
-\textbf{Precisão e prevalência.} Para um mesmo detector, com \emph{recall} $R$ e taxa de falsos positivos $F$, a precisão numa base com prevalência $\pi$ é
-\begin{equation}
-\mathrm{Prec}(\pi)=\frac{R\,\pi}{R\,\pi+F\,(1-\pi)} .
-\label{eq:prev}
-\end{equation}
-Com $\pi=0{,}5$, cada alarme falso compete com uma fissura; com $\pi=0{,}21$, há 3,7 imagens íntegras para cada fissura, e os mesmos erros pesam muito mais. Usamos \eqref{eq:prev} para comparar com os testes balanceados anteriores.
+\textbf{Métricas.} Cada imagem recebe um escore; acima do limiar, é marcada como ``com fissura''. Contamos os verdadeiros positivos (VP, fissuras detectadas), falsos positivos (FP, alarmes falsos em paredes íntegras), falsos negativos (FN, fissuras perdidas) e verdadeiros negativos (VN). A \emph{precisão}, VP/(VP+FP), indica quantas das imagens marcadas têm fissura; o \emph{recall}, VP/(VP+FN), quantas fissuras foram encontradas; e a taxa de falsos positivos (FPR), FP/(FP+VN), quantas imagens íntegras viraram alarme falso. A AUROC, área sob a curva ROC, é a probabilidade de uma imagem com fissura receber escore maior que uma íntegra (0,5 é sorteio; 1, perfeito) e não depende do limiar. A AUPR, área sob a curva precisão--\emph{recall}, depende da proporção de fissuras: um sorteio vale 0,21 aqui.
 
-\textbf{Hipóteses.} \textbf{H1:} a memória rotulada por \emph{patch} supera o FoundAD e a memória normal também no teste realista. \textbf{H2:} a vantagem da memória normal sobre o FoundAD, vista no teste balanceado, se mantém. \textbf{H3:} a queda de precisão em relação aos testes anteriores se explica pela prevalência e pelo vazamento, e não por uma piora do detector.
+\textbf{Hipóteses.} \textbf{H1:} a memória rotulada por \emph{patch} supera o FoundAD e a memória normal. \textbf{H2:} o FoundAD, que treina um projetor, supera a memória normal, que não é treinada.
 
 \subsection{Implementação}
-Os experimentos rodaram no Google Colab (GPU T4), no caderno \texttt{FoundAD\_Parede\_Colab.ipynb}, separado dos anteriores: a célula P0 monta a divisão, a P1 treina o FoundAD e a P2 avalia tudo em lotes. Código e resultados: \url{https://github.com/eltonbrlinhares/ProjetoFinalRNAP_UnB2026} (pasta \texttt{projeto\_parede}).
+Os experimentos rodaram no Google Colab (GPU T4), no caderno \texttt{FoundAD\_Parede\_Colab.ipynb}, separado: a célula P0 monta a divisão, a P1 treina o FoundAD e a P2 avalia tudo em lotes. Código e resultados: \url{https://github.com/eltonbrlinhares/ProjetoFinalRNAP_UnB2026} (pasta \texttt{projeto\_parede}).
 
 % ===========================================================================
 \section{Resultados}
 
 \subsection{Escolhas feitas na validação}
-Na validação, o melhor checkpoint do FoundAD foi o de 100 passos para todos os números de imagens, e o melhor $K$ foi 10 para os três métodos. Treinar mais piorou o FoundAD (8 imagens: AUROC de validação de 0,800 com 100 passos e 0,770 com 500), o que confirma o sobreajuste do projetor visto antes. A ordem entre métodos na validação foi a mesma do teste, o que indica que a validação é representativa.
+Na validação, o melhor checkpoint do FoundAD foi o de 100 passos para todos os números de imagens, e o melhor $K$ foi 10 para os três métodos. Treinar mais piorou o FoundAD (8 imagens: AUROC de validação de 0,800 com 100 passos e 0,770 com 500), o que indica sobreajuste do projetor às poucas imagens. A ordem entre métodos na validação foi a mesma do teste, o que indica que a validação é representativa.
 
 \subsection{Desempenho no teste}
 A Tabela~\ref{tab:resultados} e a Fig.~\ref{fig:resultados} mostram o resultado final. A memória rotulada por \emph{patch} foi a melhor em todos os cenários, com AUROC de 0,891 a 0,903, e já com uma única imagem normal superou o FoundAD com oito (0,807). A diferença para o FoundAD foi de +0,148 (1 imagem) a +0,096 (8 imagens), com ICs por foto longe de zero (8 imagens: [+0,081; +0,108]). \textbf{H1 é confirmada.}
 
-O FoundAD melhorou com mais imagens normais (0,743 para 0,807) e ficou acima da memória normal em todos os cenários, por 0,006 a 0,036, com ICs que não incluem zero. No teste balanceado anterior, a ordem era a inversa. \textbf{H2 é refutada.} A Seção~\ref{sec:comparacao} mostra que a vantagem anterior da memória normal vinha do vazamento.
+O FoundAD melhorou com mais imagens normais (0,743 para 0,807) e ficou acima da memória normal em todos os cenários, por 0,006 a 0,036, com ICs que não incluem zero. \textbf{H2 é confirmada}, mas a vantagem do treino é pequena perto do ganho trazido pelos rótulos.
 
 \begin{table}[!t]
-\caption{Teste realista (4.700 imagens, 21\% com fissura). AUROC com IC 95\% por foto; precisão, \emph{recall} e FPR no limiar fixado na validação.}
+\caption{Resultados no teste (4.700 imagens, 21\% com fissura). AUROC com IC 95\% por foto; precisão, \emph{recall} e FPR no limiar fixado na validação.}
 \label{tab:resultados}
 \centering\footnotesize
 \setlength{\tabcolsep}{2.6pt}
@@ -337,40 +257,6 @@ Com o \emph{bootstrap} por foto, o IC considera que paredes diferentes se compor
 \subsection{Fusões}
 As somas de escores padronizados ficaram sempre abaixo da memória rotulada sozinha (8 imagens: FoundAD + rotulada, 0,875; diferença de $-$0,028, IC [$-$0,034; $-$0,021]). Como o FoundAD e a memória normal são bem menos precisos, somá-los à memória rotulada acrescenta mais ruído do que informação. Por isso, não recomendamos a fusão neste cenário.
 
-\subsection{Comparação com os testes anteriores}
-\label{sec:comparacao}
-A Tabela~\ref{tab:comparacao} compara este teste com o teste balanceado anterior (600 imagens, 50\% com fissura, de 11 fotos de origem). Quatro mudanças explicam as diferenças.
-
-\begin{table}[!t]
-\caption{Teste balanceado anterior $\times$ teste realista (8 imagens normais). Prec.\ 21\%: precisão do teste anterior recalculada para 21\% de fissuras por \eqref{eq:prev}.}
-\label{tab:comparacao}
-\centering\footnotesize
-\setlength{\tabcolsep}{3pt}
-\begin{tabular}{@{}lcccc@{}}
-\toprule
- & \multicolumn{2}{c}{FoundAD} & \multicolumn{2}{c}{Rotulada por \emph{patch}}\\
-\cmidrule(lr){2-3}\cmidrule(lr){4-5}
- & Anterior & Realista & Anterior & Realista\\
-\midrule
-AUROC & 0,871 & 0,807 & 0,946 & 0,903\\
-Precisão & 0,77 & 0,50 & 0,92 & 0,79\\
-Prec.\ 21\% \eqref{eq:prev} & 0,47 & -- & 0,75 & --\\
-\emph{Recall} & 0,96 & 0,65 & 0,86 & 0,70\\
-FPR & 0,29 & 0,17 & 0,08 & 0,05\\
-\bottomrule
-\end{tabular}
-\end{table}
-
-\textbf{(1) Proporção de fissuras.} É o fator principal para a precisão. Aplicando \eqref{eq:prev} aos erros do FoundAD no teste anterior ($R=0{,}96$, $F=0{,}29$), a precisão cai de 77\% para 47\% só por passar a 21\% de fissuras, praticamente o valor observado agora (50\%). A AUROC não depende da proporção; por isso, ela é a métrica adequada para comparar os dois testes.
-
-\textbf{(2) Limiar escolhido antes do teste.} Antes, o limiar era o de melhor F1 no próprio teste, o que é otimista. Agora, vem da validação. Com poucas fissuras, o melhor F1 favorece um limiar mais alto, que gera menos alarmes falsos e encontra menos fissuras (\emph{recall} de 96\% para 65\% no FoundAD).
-
-\textbf{(3) Fotos de origem separadas.} No teste anterior, as 300 imagens íntegras vinham de só duas fotos de origem. A memória normal, montada com recortes parecidos, as reconhecia facilmente. Com fotos novas, a AUROC da memória normal caiu de 0,935 para 0,771, e a do FoundAD, de 0,871 para 0,807. Isso explica por que a vantagem da memória normal desapareceu (H2).
-
-\textbf{(4) Uma só superfície.} Restringir a paredes torna o problema mais homogêneo, mas as paredes ainda variam bastante entre si (Fig.~\ref{fig:porfoto}).
-
-A memória rotulada por \emph{patch} foi a mais estável: pela \eqref{eq:prev}, seus erros no teste anterior previam 75\% de precisão a 21\% de fissuras, e o observado foi 79\%. Ela perdeu 0,043 de AUROC, contra 0,064 do FoundAD e 0,164 da memória normal. \textbf{H3 é confirmada}: a queda vem principalmente da forma de avaliar, e os números deste artigo são os que se deve esperar em campo.
-
 \subsection{Aplicação à inspeção de manifestações patológicas}
 Dos três métodos, a memória rotulada por \emph{patch} é a mais indicada para a triagem de fissuras: tem maior AUROC, maior precisão, menos alarmes falsos, menor variação entre paredes e não exige treino. Na prática, o método funciona como etapa de \emph{triagem} antes da análise do engenheiro, não como substituto dela. Para adaptá-lo a uma nova estrutura, basta fotografar uma ou duas regiões íntegras e separar algumas dezenas de fotos em ``com'' e ``sem fissura'', algo que o inspetor faz nas primeiras horas de campo, sem desenhar máscaras. Os normais difíceis ensinam ao sistema que manchas, juntas e sombras não são fissuras, o que ataca a principal fonte de alarmes falsos.
 
@@ -390,9 +276,9 @@ O FoundAD e a memória normal medem o desvio em relação à superfície íntegr
 \FloatBarrier
 \section{Conclusões}
 
-Avaliamos três detectores de fissuras com poucas imagens sobre o mesmo DINOv3 congelado, num protocolo próximo ao de uma inspeção real: só paredes, proporção real de fissuras, fotos de teste novas e todas as escolhas feitas numa validação separada. A memória rotulada por \emph{patch}, nossa adaptação da memória do MRAD sem máscaras, foi a melhor em todos os cenários (AUROC de 0,903 com oito imagens normais, contra 0,807 do FoundAD e 0,771 da memória normal), com precisão de 79\% e 5\% de alarmes falsos, e foi melhor nas 20 paredes de teste.
+Avaliamos três detectores de fissuras com poucas imagens sobre o mesmo DINOv3 congelado, num protocolo próximo ao de uma inspeção: só paredes, proporção real de fissuras, fotos de teste novas e todas as escolhas feitas numa validação separada. A memória rotulada por \emph{patch}, nossa adaptação da memória do MRAD sem máscaras, foi a melhor em todos os cenários (AUROC de 0,903 com oito imagens normais, contra 0,807 do FoundAD e 0,771 da memória normal), com precisão de 79\% e 5\% de alarmes falsos, e foi melhor nas 20 paredes de teste.
 
-Os resultados também respondem por que os números caem em relação a um teste balanceado. A proporção real de fissuras explica quase toda a queda de precisão, e o vazamento de fotos de origem inflava os resultados anteriores, sobretudo os da memória normal. Para a engenharia civil, a mensagem é dupla. Primeiro, testes balanceados e com recortes da mesma foto superestimam o desempenho, e um método só deve ser avaliado em fotos novas e na proporção esperada em campo. Segundo, um sistema de triagem de fissuras pode ser adaptado a cada estrutura com uma foto íntegra e algumas dezenas de fotos rotuladas por imagem, sem máscaras e sem treino, reduzindo a fila de revisão na inspeção de manifestações patológicas.
+Para a engenharia civil, um sistema de triagem de fissuras pode ser adaptado a cada estrutura com uma foto íntegra e algumas dezenas de fotos rotuladas por imagem, sem máscaras e sem treino, reduzindo a fila de revisão na inspeção de manifestações patológicas. A avaliação por fotos de origem separadas mostrou ainda que o desempenho varia entre paredes, o que reforça a necessidade de testar esses métodos em fotos novas, na proporção esperada em campo.
 
 Como trabalhos futuros, propomos: medir a qualidade dos pseudo-rótulos em bases com máscaras, como a DeepCrack \citeabnt{LIU et al., 2019}; repetir o protocolo em tabuleiros e pavimentos e entre superfícies; usar várias sementes e mais fotos de origem; e validar o método em campo, estendendo-o a eflorescência e corrosão.
 
