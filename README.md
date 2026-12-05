@@ -89,7 +89,7 @@ A memória rotulada por patch tem correlação de só 0,63 a 0,68 com o FoundAD 
 
 ## Projeto separado: paredes na proporção real
 
-A pasta `projeto_parede/` repete o estudo **só com paredes** do SDNET2018 (W), com um teste de 4.700 imagens na proporção real (21% com fissura), divisão por foto de origem (nenhuma foto em dois conjuntos) e limiar, checkpoint e K escolhidos numa validação separada. Notebook: `projeto_parede/notebook/FoundAD_Parede_Colab.ipynb`. Resultados e análise: `projeto_parede/resultados/`.
+A pasta `projeto_parede/` repete o estudo **só com paredes** do SDNET2018 (W), com um teste de 4.700 imagens na proporção real (21% com fissura), divisão por foto de origem (nenhuma foto em dois conjuntos) e limiar, checkpoint e K escolhidos numa validação separada. Notebook: `projeto_parede/notebook/FoundAD_Parede_Colab.ipynb`. Resultados e análise: `projeto_parede/resultados/`. Artigo: `projeto_parede/artigo/artigo_foundad_parede.pdf` (fonte `.tex` e figuras na mesma pasta).
 
 | Imagens normais | FoundAD | Memória normal | Rotulada por patch |
 |---|---|---|---|
