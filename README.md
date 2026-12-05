@@ -87,6 +87,17 @@ A M3 acrescenta uma **memória rotulada por patch** (pseudo-fissuras e normais d
 
 A memória rotulada por patch tem correlação de só 0,63 a 0,68 com o FoundAD (contra 0,87 a 0,93 da memória normal), e a fusão passa a ajudar com 4 e 8 imagens. A camada rasa quase não acrescenta informação. Resultados em `contribuicao_memoria/resultados/m3/` e artigo atualizado em `contribuicao_memoria/artigo/artigo_foundad_memoria_v2.pdf` (a primeira versão continua na mesma pasta).
 
+## Projeto separado: paredes na proporção real
+
+A pasta `projeto_parede/` repete o estudo **só com paredes** do SDNET2018 (W), com um teste de 4.700 imagens na proporção real (21% com fissura), divisão por foto de origem (nenhuma foto em dois conjuntos) e limiar, checkpoint e K escolhidos numa validação separada. Notebook: `projeto_parede/notebook/FoundAD_Parede_Colab.ipynb`. Resultados e análise: `projeto_parede/resultados/`.
+
+| Imagens normais | FoundAD | Memória normal | Rotulada por patch |
+|---|---|---|---|
+| 1 | 0,743 | 0,726 | **0,891** |
+| 2 | 0,762 | 0,756 | **0,898** |
+| 4 | 0,798 | 0,764 | **0,897** |
+| 8 | 0,807 | 0,771 | **0,903** |
+
 ## Referência principal
 
 ZHAI, G.; ZHOU, Y.; DENG, X.; HECKLER-KRAM, L.; NAVAB, N.; BUSAM, B. Foundation visual encoders are secretly few-shot anomaly detectors. In: INTERNATIONAL CONFERENCE ON LEARNING REPRESENTATIONS (ICLR), 14., 2026, Rio de Janeiro. **Proceedings** [...]. 2026.
