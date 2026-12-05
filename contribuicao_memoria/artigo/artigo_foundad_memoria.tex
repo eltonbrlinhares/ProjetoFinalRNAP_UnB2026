@@ -145,6 +145,24 @@ s_i=\bigl\|\mathbf{h}_i(x)-g_\theta\bigl(\mathbf{h}(x)\bigr)_i\bigr\|_2^2 ,\quad
 \end{equation}
 O escore da imagem é a média dos $K$ maiores valores, $S(x)=\frac{1}{K}\sum_{i\in\text{top-}K}s_i$. O artigo original usa $K=10$.
 
+\begin{figure}[!t]
+\centering
+\begin{tikzpicture}[font=\scriptsize, node distance=2.5mm,
+  box/.style={draw, rounded corners=2pt, align=center, minimum height=6.5mm, inner sep=2pt},
+  frz/.style={box, fill=blue!8}, trn/.style={box, fill=orange!20}, mem/.style={box, fill=green!12}, arr/.style={-{Stealth[length=1.5mm]}}]
+\node[frz] (enc) {DINOv3 congelado\\$\mathbf{h}(x)$};
+\node[trn, right=6mm of enc, yshift=8mm] (fa) {FoundAD\\$s^{\mathrm{FA}}$};
+\node[mem, right=6mm of enc] (mp) {Memória de\\\emph{patches} $s^{\mathrm{M}}$};
+\node[mem, right=6mm of enc, yshift=-8mm] (mr) {Memória\\rotulada $p^{\mathrm{R}}$};
+\node[box, right=6mm of mp] (fu) {Fusão\\$\sum z(\cdot)$};
+\node[box, right=4mm of fu] (s) {Escore\\$S(x)$};
+\draw[arr] (enc) -- (fa.west); \draw[arr] (enc) -- (mp); \draw[arr] (enc) -- (mr.west);
+\draw[arr] (fa.east) -- (fu); \draw[arr] (mp) -- (fu); \draw[arr] (mr.east) -- (fu); \draw[arr] (fu) -- (s);
+\end{tikzpicture}
+\caption{Método proposto. As três fontes de escore usam as mesmas características do DINOv3. O FoundAD (laranja) é o único componente treinado. As memórias (verde), inspiradas no MRAD, não têm parâmetros.}
+\label{fig:proposto}
+\end{figure}
+
 \subsection{Base de dados}
 Usamos imagens de concreto da SDNET2018 \citeabnt{DORAFSHAN; THOMAS; MAGUIRE, 2018}, de $256\times256$ pixels, organizadas no formato MVTec como uma categoria \texttt{concreto}:
 \begin{itemize}
@@ -168,23 +186,6 @@ Reportamos a AUROC por imagem como métrica principal, por ser independente de l
 \subsection{Método proposto: memórias e fusão}
 A Fig.~\ref{fig:proposto} resume o método. Todas as variantes usam as mesmas características $\mathbf{h}(x)\in\mathbb{R}^{1024\times768}$ do DINOv3 congelado. Nenhum parâmetro novo é treinado.
 
-\begin{figure}[!htbp]
-\centering
-\begin{tikzpicture}[font=\scriptsize, node distance=2.5mm,
-  box/.style={draw, rounded corners=2pt, align=center, minimum height=6.5mm, inner sep=2pt},
-  frz/.style={box, fill=blue!8}, trn/.style={box, fill=orange!20}, mem/.style={box, fill=green!12}, arr/.style={-{Stealth[length=1.5mm]}}]
-\node[frz] (enc) {DINOv3 congelado\\$\mathbf{h}(x)$};
-\node[trn, right=6mm of enc, yshift=8mm] (fa) {FoundAD\\$s^{\mathrm{FA}}$};
-\node[mem, right=6mm of enc] (mp) {Memória de\\\emph{patches} $s^{\mathrm{M}}$};
-\node[mem, right=6mm of enc, yshift=-8mm] (mr) {Memória\\rotulada $p^{\mathrm{R}}$};
-\node[box, right=6mm of mp] (fu) {Fusão\\$\sum z(\cdot)$};
-\node[box, right=4mm of fu] (s) {Escore\\$S(x)$};
-\draw[arr] (enc) -- (fa.west); \draw[arr] (enc) -- (mp); \draw[arr] (enc) -- (mr.west);
-\draw[arr] (fa.east) -- (fu); \draw[arr] (mp) -- (fu); \draw[arr] (mr.east) -- (fu); \draw[arr] (fu) -- (s);
-\end{tikzpicture}
-\caption{Método proposto. As três fontes de escore usam as mesmas características do DINOv3. O FoundAD (laranja) é o único componente treinado. As memórias (verde), inspiradas no MRAD, não têm parâmetros.}
-\label{fig:proposto}
-\end{figure}
 
 \textbf{Memória de \emph{patches} normais.} Com as mesmas $n$ imagens normais sorteadas para treinar o FoundAD, montamos o banco $\mathcal{M}$ com os 1024 \emph{patches} de cada imagem e de suas rotações de $90^\circ$, $180^\circ$ e $270^\circ$. As rotações são válidas porque a textura do concreto não tem orientação preferencial. Com $\hat{\mathbf{h}}=\mathbf{h}/\|\mathbf{h}\|$, o escore de cada \emph{patch} de teste é a distância cosseno ao vizinho normal mais próximo:
 \begin{equation}
