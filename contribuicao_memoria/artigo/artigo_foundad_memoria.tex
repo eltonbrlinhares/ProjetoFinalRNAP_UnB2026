@@ -197,7 +197,7 @@ S_{\mathrm{FA+M+R}}&=z(S^{\mathrm{FA}})+z(S^{\mathrm{M}})+z(p^{\mathrm{R}}) . \l
 Os pesos iguais foram fixados \emph{a priori} para não ajustar nada no teste.
 
 \subsection{Protocolo experimental}
-Comparamos quatro métodos: FoundAD, memória de \emph{patches}, fusão \eqref{eq:fus} e fusão com memória rotulada \eqref{eq:fus2}. Também avaliamos a memória rotulada sozinha. Cada método é testado com 1, 2, 4 e 8 imagens normais (semente 42) e com $K\in\{10,50\}$. O FoundAD é o mesmo do trabalho anterior: 500 passos de treino, com os treinos reaproveitados. O conjunto auxiliar da memória rotulada tem 200 imagens da SDNET2018 (100 com fissura e 100 sem), separadas do teste. \pend{Confirmar que a célula M2 não emitiu aviso de nomes repetidos com o teste.}
+Comparamos quatro métodos: FoundAD, memória de \emph{patches}, fusão \eqref{eq:fus} e fusão com memória rotulada \eqref{eq:fus2}. Também avaliamos a memória rotulada sozinha. Cada método é testado com 1, 2, 4 e 8 imagens normais (semente 42) e com $K\in\{10,50\}$. O FoundAD é o mesmo do trabalho anterior: 500 passos de treino, com os treinos reaproveitados. O conjunto auxiliar da memória rotulada tem 200 imagens da SDNET2018 (100 com fissura e 100 sem), separadas do teste. A verificação automática da célula M2 não encontrou nenhum nome de arquivo repetido entre esse conjunto e o teste.
 
 Para a AUROC, estimamos intervalos de confiança de 95\% com 2000 reamostragens \emph{bootstrap} das imagens de teste. As comparações entre métodos usam \emph{bootstrap} pareado, ou seja, as mesmas reamostragens para os dois métodos.
 
