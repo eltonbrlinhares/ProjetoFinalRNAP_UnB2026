@@ -1,0 +1,393 @@
+\documentclass[conference]{IEEEtran}
+% Artigo final - Projeto Paredes (FoundAD, memória normal e PLMAD). Compilar: pdflatex (duas vezes). Figuras na pasta figuras/.
+\usepackage[brazil]{babel}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{graphicx}
+\usepackage{textcomp}
+\usepackage{xcolor}
+\usepackage{booktabs}
+\usepackage{url}
+\usepackage{placeins}
+\usepackage[hidelinks]{hyperref}
+\renewcommand{\topfraction}{0.9}\renewcommand{\bottomfraction}{0.8}\renewcommand{\textfraction}{0.07}
+\renewcommand{\floatpagefraction}{0.75}\renewcommand{\dbltopfraction}{0.9}\renewcommand{\dblfloatpagefraction}{0.75}
+\setcounter{topnumber}{3}\setcounter{bottomnumber}{2}\setcounter{totalnumber}{5}\setcounter{dbltopnumber}{2}
+\providecommand{\tightlist}{\setlength{\itemsep}{0pt}\setlength{\parskip}{0pt}}
+\begin{document}
+
+\title{PLMAD (\emph{Patch-Labeled Memory Anomaly Detection}): Detecção de Anomalias com Memória Rotulada por \emph{Patch} sem Máscaras para Triagem de Fissuras em Paredes de Concreto com Poucas Imagens}
+
+\author{\IEEEauthorblockN{Elton Brasil Linhares}
+\IEEEauthorblockA{\textit{Departamento de Ciência da Computação} \\
+\textit{Universidade de Brasília}\\
+Brasília, Brasil \\
+elton.linhares@ueg.br}
+}
+
+\maketitle
+
+\begin{abstract}
+A detecção de fissuras em estruturas de concreto por redes neurais supervisionadas depende de grandes conjuntos de imagens rotuladas, cuja construção é onerosa e cuja validade tende a se degradar quando a superfície, a iluminação ou o equipamento de captura se alteram. A detecção de anomalias \emph{few-shot} reduz essa dependência ao modelar a normalidade a partir de poucas imagens da superfície íntegra. Este trabalho compara, sobre o mesmo \emph{encoder} visual fundacional (DINOv3 ViT-B/16), três detectores que diferem apenas no mecanismo de decisão: (i) o FoundAD, que treina um projetor leve no espaço de características e utiliza o erro de projeção como escore; (ii) uma memória de \emph{patches} normais, na linha do PatchCore e do AnomalyDINO, que mede a distância cosseno ao vizinho normal mais próximo; e (iii) o PLMAD (Patch-Labeled Memory Anomaly Detection), um método de memória rotulada por \emph{patch} para um cenário sem máscaras de segmentação, proposto neste estudo como adaptação da recuperação por atenção do MRAD, em que pseudo-rótulos locais são inferidos de 200 imagens auxiliares rotuladas apenas no nível da imagem. A avaliação utiliza exclusivamente as imagens de paredes da SDNET2018, com conjunto de teste de 4.700 imagens na prevalência da base (21\% com fissura), divisão por fotografia de origem e seleção de checkpoint, agregação e limiar em um conjunto de validação independente. Com oito imagens normais, o PLMAD alcançou AUROC de 0,903, contra 0,807 do FoundAD e 0,771 da memória normal, com precisão de 0,79 e taxa de falsos positivos de 0,05, frente a 0,50 e 0,17 do FoundAD, e superou o FoundAD nas 20 fotografias de teste. Os resultados indicam que a incorporação de informação discriminativa local, ainda que obtida por supervisão fraca, é mais eficaz do que o ajuste paramétrico com poucas imagens para a triagem de fissuras como apoio à inspeção de manifestações patológicas. O código e resultados estão disponíveis em \url{https://github.com/eltonbrlinhares/ProjetoFinalRNAP_UnB2026} (pasta projeto\_parede).
+\end{abstract}
+
+\begin{IEEEkeywords}
+detecção de anomalias; modelos fundacionais; DINOv3; recuperação em memória; fissuras em concreto; manifestações patológicas
+\end{IEEEkeywords}
+
+\section{Introdução}
+
+As fissuras estão entre as manifestações patológicas mais frequentes nas estruturas de concreto e frequentemente constituem o primeiro indício visível de mecanismos como retração, variações térmicas, sobrecarga, recalques diferenciais e corrosão de armaduras. No Brasil, a inspeção de obras de arte especiais é predominantemente visual e baseada no registro fotográfico das anomalias (ABNT, 2023). Em estruturas extensas, esse procedimento produz milhares de imagens cuja análise individual é lenta, onerosa e sujeita à variabilidade entre peritos, o que motiva o uso de visão computacional como etapa de triagem que priorize as imagens que demandam avaliação especializada.
+
+Redes neurais convolucionais (CNNs) treinadas de forma supervisionada demonstraram elevada capacidade de classificar imagens de concreto com e sem dano (CHA; CHOI; BÜYÜKÖZTÜRK, 2017), e arquiteturas de segmentação hierárquica, como a DeepCrack, delimitam fissuras no nível do \emph{pixel} (LIU et al., 2019). Esses modelos, contudo, aprendem uma fronteira de decisão a partir de milhares de exemplos rotulados de ambas as classes e, no caso da segmentação, de máscaras desenhadas manualmente. Além do custo de anotação, a distribuição dos dados muda entre estruturas: textura, acabamento, idade do concreto, iluminação e distância de captura alteram a aparência das imagens e degradam a generalização de um modelo treinado em outro domínio. Em uma nova estrutura, obter imagens da superfície íntegra é simples; anotar exemplos de defeitos, não.
+
+A detecção de anomalias visuais formaliza esse cenário assimétrico: o modelo descreve a normalidade a partir de amostras sem defeito e sinaliza como anômalas as amostras que dela se afastam (BERGMANN et al., 2019). No regime \emph{few-shot}, apenas um pequeno número de imagens normais está disponível, e a escassez de dados dificulta o aprendizado de representações abrangentes (ZHAI et al., 2026). Duas linhas recentes contornam essa limitação reutilizando \emph{encoders} pré-treinados em larga escala. A primeira mantém o \emph{encoder} congelado e ajusta um módulo leve sobre suas características, como o FoundAD (ZHAI et al., 2026), que projeta características anômalas em direção à variedade (\emph{manifold}) das imagens naturais e usa o erro dessa projeção como escore. A segunda dispensa o ajuste paramétrico e decide por comparação direta com exemplos armazenados, seja com uma memória de \emph{patches} normais (ROTH et al., 2022; DAMM et al., 2025), seja com uma memória de pares característica--rótulo consultada por atenção, como no MRAD (XU et al., 2026). Essas abordagens foram avaliadas majoritariamente em bases industriais, como MVTec AD, e não há comparação controlada entre elas no domínio da inspeção de estruturas de concreto.
+
+Este trabalho investiga a seguinte questão de pesquisa: \emph{sobre o mesmo encoder fundacional e com as mesmas imagens normais de referência, qual mecanismo de decisão --- projetor aprendido, memória de patches normais ou PLMAD --- é mais eficaz para a triagem de fissuras em paredes de concreto quando há poucas amostras disponíveis?}
+
+As contribuições do estudo são:
+
+\begin{itemize}
+\item
+  a \textbf{memória rotulada por \emph{patch} sem máscaras (PLMAD)}, que adapta a recuperação por atenção do MRAD a bases rotuladas apenas no nível da imagem, inferindo pseudo-fissuras e normais difíceis pela distância à memória normal;
+\item
+  uma \textbf{comparação controlada} de três detectores que compartilham \emph{encoder}, camada de extração, imagens normais e agregação dos escores locais, de modo que as diferenças observadas possam ser atribuídas ao mecanismo de decisão;
+\item
+  um \textbf{protocolo de avaliação} com divisão por fotografia de origem, prevalência da base no conjunto de teste, seleção de hiperparâmetros e limiar em validação independente e intervalos de confiança obtidos por reamostragem de fotografias;
+\item
+  a \textbf{análise do uso operacional} dos detectores na triagem de manifestações patológicas, com base no compromisso entre fissuras detectadas e alarmes falsos;
+\end{itemize}
+
+\section{Fundamentação Teórica}
+
+\subsection{Detecção de anomalias com poucas amostras}
+
+Damm et al. (2025) classificam os detectores few-shot segundo sua estratégia de treinamento. Os métodos training-free utilizam diretamente características extraídas por modelos pré-treinados, sem etapa adicional de aprendizado. Os métodos de fine-tuning adaptam parte do modelo utilizando as poucas amostras disponíveis na tarefa-alvo. Já os métodos baseados em meta-training realizam uma etapa prévia de aprendizado em múltiplas tarefas relacionadas, buscando desenvolver maior capacidade de adaptação a novos domínios com reduzida quantidade de exemplos. Nessa taxonomia, as memórias avaliadas neste trabalho pertencem ao primeiro grupo, enquanto o FoundAD enquadra-se no segundo.
+
+\subsection{Vision Transformers e \emph{encoders} auto-supervisionados}
+
+O Vision Transformer (ViT) divide a imagem em uma grade de \emph{patches} de tamanho fixo, projeta cada \emph{patch} em um vetor (\emph{token}) e processa a sequência de \emph{tokens} com blocos de autoatenção multi-cabeça e perceptrons multicamadas (DOSOVITSKIY et al., 2021). Cada \emph{token} de saída é uma característica (\emph{embedding}) que descreve o conteúdo do respectivo \emph{patch} e de seu contexto. A família DINO treina ViTs de forma auto-supervisionada, sem rótulos humanos; o DINOv2 combina o esquema professor--aluno com objetivos em nível de \emph{patch} e escala para grandes arquiteturas e bases (OQUAB et al., 2024), e o DINOv3 dá continuidade a essa linha (SIMÉONI et al., 2025). Damm et al.~(2025) atribuem a adequação dessas características à detecção de anomalias à combinação de informação local e global, à robustez a diferentes vistas e recortes e ao pré-treino em larga escala. Zhai et al.~(2026) mostram, adicionalmente, que a distância entre as características de uma imagem e as de sua versão normal cresce com a área anômala, isto é, que \emph{encoders} fundacionais já distinguem anomalia de normalidade em seu espaço latente.
+
+\subsection{Memórias de \emph{patches} normais: PatchCore e AnomalyDINO}
+
+O PatchCore (ROTH et al., 2022) representa a normalidade por um banco de memória \(\mathcal{M}\) com as características locais de todas as imagens normais, extraídas de camadas intermediárias de uma rede pré-treinada, que preservam informação localizada e são menos enviesadas para a tarefa de classificação do pré-treino. O escore de uma imagem de teste é dado pela maior distância entre seus \emph{patches} e os respectivos vizinhos mais próximos em \(\mathcal{M}\) (ROTH et al., 2022, p.~4--5), e o banco pode ser reduzido por subamostragem de \emph{coreset} para acelerar a inferência. O AnomalyDINO (DAMM et al., 2025) adapta esse princípio ao regime \emph{few-shot} com características do DINOv2. A memória reúne os \emph{patches} das \(k\) imagens de referência,
+
+\begin{equation}
+\begin{split}\mathcal{M} ={}&\bigcup_{\mathbf{x}^{(i)} \in X_{\mathrm{ref}}}\Bigl\{ \mathbf{p}_{j}^{(i)} \mid \\ &f\left( \mathbf{x}^{(i)} \right) = \left( \mathbf{p}_{1}^{(i)},\ldots,\mathbf{p}_{n}^{(i)} \right),\ j \in \lbrack n\rbrack \Bigr\},\end{split}
+\label{eq:mem}
+\end{equation}
+
+e cada \emph{patch} de teste \(\mathbf{p}\) recebe a distância ao vizinho mais próximo, com a distância cosseno como métrica (DAMM et al., 2025, p.~1322):
+
+\begin{equation}
+\begin{split}d_{\mathrm{NN}}\left( \mathbf{p};\mathcal{M} \right) &= \min_{\mathbf{p}_{\mathrm{ref}}\in\mathcal{M}}d\left( \mathbf{p},\mathbf{p}_{\mathrm{ref}} \right),\\ d\left( \mathbf{x},\mathbf{y} \right) &= 1 - \frac{\langle\mathbf{x},\mathbf{y}\rangle}{\lVert \mathbf{x}\rVert\,\lVert\mathbf{y}\rVert}.\end{split}
+\label{eq:nn}
+\end{equation}
+
+O escore da imagem agrega as distâncias locais pela média do 1\% de \emph{patches} mais anômalos, estatística que privilegia os maiores desvios e, ao mesmo tempo, confere robustez a um único \emph{patch} espúrio quando a memória é esparsa. Os autores recomendam ainda enriquecer a memória com rotações das imagens de referência, para cobrir variações de orientação ausentes nas poucas amostras disponíveis, e advertem que essa escolha depende das características do objeto inspecionado (DAMM et al., 2025, p.~1322--1323). Por não ter parâmetros treináveis, essa família de métodos não está sujeita a sobreajuste; em contrapartida, tende a classificar como anômalas variações normais não representadas na memória, limitação apontada por Li et al.~(2026) para métodos baseados em memória no regime \emph{few-shot}.
+
+\subsection{FoundAD: projeção na variedade das imagens normais}
+
+O FoundAD (ZHAI et al., 2026) mantém o \emph{encoder} \(\theta\) congelado e treina um projetor não linear \(\phi\), implementado como um ViT leve, que mapeia características para a variedade das imagens normais. No treino, cada imagem normal \(I_{r}\) é substituída, com probabilidade controlada por um limiar \(\sigma\), por uma versão \(I_{s}\) com anomalia estrutural sintética do tipo CutPaste (LI et al., 2021). O projetor recebe \(f_{s} = \theta\left( I_{s} \right)\) e deve reproduzir a característica da imagem limpa \(f_{r} = \theta\left( I_{r} \right)\), minimizando o erro quadrático médio sobre os \(N\) \emph{patches} (ZHAI et al., 2026, p.~4):
+
+\begin{equation}
+\mathcal{L} =D\left( f_{r}^{*},f_{r} \right) = \frac{1}{N}\sum_{i = 1}^{N}\left( f_{r,i}^{*} - f_{r,i} \right)^{2},\quad\quad f_{r}^{*} = \phi\left( f_{s} \right).
+\label{eq:loss}
+\end{equation}
+
+Na inferência, o escore de cada \emph{patch} é a distância L2 quadrática entre a característica extraída \(f_{a} = \theta\left( I_{a} \right)\) e sua projeção \(f_{a}^{*} = \phi\left( f_{a} \right)\), e o escore da imagem é a média dos \(K\) maiores escores locais (ZHAI et al., 2026, p.~4):
+
+\begin{equation}
+S_{\mathrm{patch}} = \lVert f_{a}^{*} - f_{a}\rVert_{2}^{2},\quad\quad S_{\mathrm{imagem}} = \frac{1}{K}\sum_{i = 1}^{K}S_{\mathrm{patch},i}.
+\label{eq:score}
+\end{equation}
+
+Regiões que o projetor não consegue trazer à variedade normal produzem erro elevado. Com DINOv3 ViT-B, entrada de \(512 \times 512\) pixels e projetor de seis blocos, o método alcançou AUROC por imagem de 96,1\% no MVTec AD com uma única imagem normal (ZHAI et al., 2026).
+
+\subsection{MRAD: recuperação em memória de pares característica--rótulo}
+
+O MRAD (XU et al., 2026) substitui o ajuste paramétrico de \(p(y \mid x)\) pela recuperação direta em uma memória que armazena pares característica--rótulo como chaves e valores. Para uma consulta \(q\), chaves \(K\) e matriz de rótulos \emph{one-hot} \(V\), a similaridade de anomalia é obtida por atenção (XU et al., 2026, p.~3):
+
+\begin{equation}
+s_{\mathrm{anom}}(q) = \left\lbrack \mathrm{softmax}\left( qK^{\top}/\tau \right)V \right\rbrack_{a},
+\label{eq:mrad}
+\end{equation}
+
+em que \(\tau\) é a temperatura e \(\lbrack \cdot \rbrack_{a}\) seleciona o canal anômalo. Os autores verificam que consultas anômalas atribuem, em média, maior similaridade às chaves anômalas do que consultas normais, o que torna \(s_{\mathrm{anom}}\) um sinal discriminativo estável. Na versão sem treino (MRAD-TF), o CLIP permanece congelado e a memória tem dois níveis, construídos a partir de uma base auxiliar: no nível da imagem, armazena o \emph{token} de classe de cada imagem com seu rótulo; no nível do \emph{patch}, armazena protótipos regionais obtidos pela média das características dentro e fora da região anômala, o que exige uma máscara binária de cada defeito (XU et al., 2026, p.~4--5). O mapa de anomalia resulta da aplicação de (5) a cada \emph{patch} de consulta. O cenário do MRAD é \emph{zero-shot}: nenhuma imagem da categoria-alvo é usada.
+
+\subsection{Outros trabalhos e detecção de fissuras}
+
+O PIRN (LI et al., 2026) trata a detecção \emph{few-shot} multimodal (RGB e 3D) e substitui bancos de memória volumosos por um conjunto compacto de protótipos aprendíveis que restringem a reconstrução das características normais, com troca de informação de normalidade entre modalidades. FoundAD, MRAD e PIRN compartilham o uso de características pré-treinadas, mas modelam a normalidade de formas distintas: por um projetor aprendido, por recuperação em memória e por protótipos. No domínio da engenharia civil, a SDNET2018 reúne mais de 56 mil imagens de tabuleiros de pontes, paredes e pavimentos rotuladas no nível da imagem (DORAFSHAN; THOMAS; MAGUIRE, 2018). Abordagens supervisionadas (CHA; CHOI; BÜYÜKÖZTÜRK, 2017; LIU et al., 2019) atingem alto desempenho nessa tarefa, mas dependem de anotações em quantidade e granularidade que raramente estão disponíveis em uma nova estrutura.
+
+\subsection{Posicionamento deste trabalho}
+
+As denominações ``memória normal'' e ``memória rotulada por \emph{patch}'' (PLMAD) são adotadas neste artigo para facilitar a leitura. A \textbf{memória normal} corresponde ao banco de \emph{patches} normais do PatchCore em sua versão \emph{few-shot} do AnomalyDINO, sem subamostragem por \emph{coreset}. O \textbf{PLMAD} utiliza o mecanismo de recuperação por atenção do MRAD, Eq.~\eqref{eq:mrad}, mas difere dele na construção da memória: em vez de protótipos regionais calculados com máscaras, armazena \emph{patches} individuais cujos rótulos são \textbf{pseudo-rótulos} inferidos automaticamente de imagens rotuladas apenas como ``com'' ou ``sem fissura''. Essa forma de construir a memória, sem máscaras, constitui a contribuição metodológica deste estudo.
+
+\section{Metodologia}
+
+\subsection{Visão geral e regime de aprendizado}
+
+Os três detectores operam sobre as mesmas características de um \emph{encoder} congelado e diferem apenas no modo de transformar essas características em um escore de anomalia. O DINOv3 foi pré-treinado de forma auto-supervisionada e não é ajustado. O FoundAD é não supervisionado em relação à tarefa, pois usa apenas imagens normais, e seu projetor é treinado com uma tarefa auto-supervisionada baseada em anomalias sintéticas. A memória normal é não supervisionada e não paramétrica. O PLMAD é fracamente supervisionado e não paramétrico, pois usa rótulos no nível da imagem para decidir no nível do \emph{patch}, sem otimização de pesos. Essa diferença de informação disponível é considerada na interpretação dos resultados.
+
+\subsection{Extração de características}
+
+Cada imagem da SDNET2018, de \(256 \times 256\) pixels, é redimensionada para \(512 \times 512\), resolução adotada pelo FoundAD (ZHAI et al., 2026), e processada pelo DINOv3 ViT-B/16. Com \emph{patches} de \(16 \times 16\) pixels, a saída forma uma grade de \(32 \times 32 = 1.024\) \emph{tokens}, cada um com 768 dimensões; assim, cada \emph{patch} corresponde a uma região de \(8 \times 8\) pixels da imagem original. São usadas as características do 10º dos 12 blocos do \emph{encoder}, a mesma camada intermediária empregada pelo FoundAD, em consonância com a observação de Roth et al.~(2022) de que níveis intermediários preservam informação local relevante para a detecção de anomalias. Denota-se por \(\mathbf{h}(x) \in \mathbb{R}^{1024 \times 768}\) o conjunto de características da imagem \(x\) e por \({\widehat{\mathbf{h}}}_{i} = \mathbf{h}_{i}/ \parallel \mathbf{h}_{i} \parallel\) a característica normalizada do \emph{patch} \(i\).
+
+\subsection{FoundAD}
+
+O projetor \(g_{\theta}\) segue a implementação dos autores: uma camada linear de 768 para 384 dimensões, seis blocos Transformer com 12 cabeças de atenção, razão 4 na camada MLP, ativação GELU (HENDRYCKS; GIMPEL, 2016) e normalização por camada, e uma camada linear de 384 para 768 dimensões. O treino segue a Eq.~\eqref{eq:loss}, com anomalia sintética aplicada com probabilidade 0,5, otimizador AdamW (LOSHCHILOV; HUTTER, 2019) com taxa de aprendizado constante de \(10^{- 3}\) e decaimento de pesos de \(10^{- 4}\), e lote limitado ao número de imagens normais disponíveis (no máximo 8). Foram executados 500 passos, com \emph{checkpoints} a cada 100. Na inferência, aplica-se a Eq.~\eqref{eq:score} a cada um dos 1.024 \emph{patches}:
+
+\begin{equation}
+s_{i}^{\mathrm{FA}} = \lVert\mathbf{h}_{i}(x) - g_{\theta}\left( \mathbf{h}(x) \right)_{i}\rVert_{2}^{2},\quad\quad i = 1,\ldots,1024.
+\label{eq:fa}
+\end{equation}
+
+Na implementação, o erro é calculado como a média dos quadrados sobre as 768 dimensões, isto é, a Eq.~\eqref{eq:fa} dividida por 768; a constante não altera a ordenação dos escores nem as métricas.
+
+\subsection{Memória normal}
+
+A memória \(\mathcal{M}\) é construída segundo a Eq.~\eqref{eq:mem} com as \(n \in \{ 1,2,4,8\}\) imagens normais de referência. Seguindo a recomendação de enriquecimento do AnomalyDINO (DAMM et al., 2025), cada imagem é incluída também com rotações de 90°, 180° e 270°, justificadas pela ausência de orientação preferencial na textura do concreto. Com uma imagem, a memória tem \(1.024 \times 4 = 4.096\) vetores; com oito, 32.768. O escore de cada \emph{patch} de teste é a distância cosseno ao vizinho mais próximo, Eq.~\eqref{eq:nn}, escrita com vetores normalizados como
+
+\begin{equation}
+s_{i}^{\mathrm{M}} = 1 - \max_{\mathbf{m}\in\mathcal{M}}{\widehat{\mathbf{h}}}_{i}^{\top}\widehat{\mathbf{m}}.
+\label{eq:memn}
+\end{equation}
+
+Para manter a comparação controlada, o escore da imagem usa a mesma agregação do FoundAD, Eq.~\eqref{eq:score}, a média dos \(K\) maiores escores locais. Com \(K = 10\) e 1.024 \emph{patches}, essa estatística corresponde aproximadamente ao 1\% de \emph{patches} mais anômalos adotado pelo AnomalyDINO. Ressalta-se que as rotações são usadas apenas na memória; o FoundAD não as utiliza no treino, o que constitui uma assimetria entre os métodos, discutida na Seção 6.
+
+\subsection{Memória rotulada por \emph{patch} sem máscaras (PLMAD)}
+
+A memória normal mede o desvio em relação às imagens de referência, mas não distingue fissuras de outras variações legítimas da superfície, como manchas, juntas, poros, sombras e irregularidades de revestimento. O PLMAD acrescenta exemplos locais rotulados de ambas as classes, de modo que a decisão passe a depender da classe dos padrões mais semelhantes, e não apenas da distância à normalidade. Sua construção (Fig.~\ref{fig:rotulada}) segue quatro etapas:
+
+\begin{enumerate}
+\def\labelenumi{\arabic{enumi}.}
+\item
+  utiliza-se um conjunto auxiliar \(\mathcal{A}\) com 100 imagens com fissura e 100 sem fissura, rotuladas apenas no nível da imagem;
+\item
+  para cada imagem auxiliar, calcula-se a distância de cada \emph{patch} à memória normal, Eq.~\eqref{eq:memn}, e selecionam-se os \(P = 20\) \emph{patches} mais distantes;
+\item
+  nas imagens com fissura, os \emph{patches} selecionados recebem rótulo \(y = 1\) e são denominados \textbf{pseudo-fissuras}, pois são as regiões com maior probabilidade de conter o defeito responsável pelo rótulo da imagem; nas imagens sem fissura, recebem \(y = 0\) e são denominados \textbf{normais difíceis}, regiões atípicas que, pelo rótulo da imagem, não são fissura;
+\item
+  a memória \(\mathcal{P}\) reúne os \emph{patches} normais de referência (\(y = 0\)), 2.000 pseudo-fissuras e 2.000 normais difíceis.
+\end{enumerate}
+
+Na inferência, cada \emph{patch} de teste recupera seus \(k = 10\) vizinhos mais similares \(\mathcal{N}_{i}\) em \(\mathcal{P}\), e a probabilidade local de fissura é obtida pela Eq.~\eqref{eq:mrad} do MRAD, com chaves normalizadas e rótulos escalares:
+
+\begin{equation}
+p_{i}^{\mathrm{P}} = \sum_{j \in \mathcal{N}_{i}}\mathrm{softmax}_{j}\left( \frac{{\widehat{\mathbf{h}}}_{i}^{\top}{\widehat{\mathbf{m}}}_{j}}{\tau} \right)y_{j},\quad\quad\tau = 0{,}05.
+\label{eq:plmad}
+\end{equation}
+
+Quando os vizinhos mais semelhantes são pseudo-fissuras, \(p_{i}^{\mathrm{P}}\) se aproxima de 1; quando são normais ou normais difíceis, de 0. O escore da imagem é a média dos \(K\) maiores valores de \(p_{i}^{\mathrm{P}}\), como nos demais métodos. Nenhum parâmetro é treinado e nenhuma máscara é desenhada.
+
+A restrição da atenção aos \(k = 10\) vizinhos mais próximos, o número \(P = 20\) de \emph{patches} por imagem e a temperatura \(\tau = 0{,}05\) são escolhas deste estudo, fixadas antes da avaliação.
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=0.95\columnwidth]{figuras/fig_rotulada.png}
+\caption{Construção do PLMAD. As imagens auxiliares possuem apenas rótulo global; os rótulos locais são inferidos pela distância dos \emph{patches} à memória normal.}
+\label{fig:rotulada}
+\end{figure}
+
+\subsection{Base de dados e divisão por fotografia de origem}
+
+Utiliza-se exclusivamente a superfície de paredes (W) da SDNET2018, com 3.851 imagens com fissura e 14.287 sem fissura, o que corresponde a uma prevalência de 21\%. As imagens da base são recortes de fotografias maiores; recortes de uma mesma fotografia compartilham parede, iluminação, câmera e distância de captura. Se recortes da mesma fotografia forem distribuídos entre os conjuntos, o detector é avaliado em condições que, na prática, já observou, o que caracteriza vazamento de informação (\emph{data leakage}) e superestima a generalização. Para evitá-lo, as fotografias de origem, identificadas pelo prefixo do nome do arquivo, foram embaralhadas com semente fixa e atribuídas integralmente, nessa ordem, ao teste, à validação, ao conjunto auxiliar e à reserva de treino, até o preenchimento das cotas da Tabela~\ref{tab:divisao}. Uma verificação automática confirmou que nenhuma fotografia aparece em mais de um conjunto.
+
+\begin{table}[!t]
+\caption{Divisão das paredes da SDNET2018 por fotografia de origem.}
+\label{tab:divisao}
+\centering\footnotesize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}lrrrl@{}}
+\toprule
+Conjunto & Com fissura & Sem fissura & Fotos & Uso\\
+\midrule
+Teste & 1.000 & 3.700 & 20 & avaliação final\\
+Validação & 200 & 750 & 5 & passo, $K$ e limiar\\
+Auxiliar & 100 & 100 & 2 & PLMAD\\
+Reserva (treino) & -- & 200 & 1 & sorteio de 1--8 normais\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+O teste mantém a prevalência da base. Não se utilizou a pasta completa porque, com 4.700 imagens de teste, os intervalos de confiança de 95\% da AUROC já têm amplitude da ordem de $\pm$0,02, inferior às diferenças entre os métodos, e porque as demais imagens são necessárias para compor validação, conjunto auxiliar e reserva a partir de fotografias distintas das do teste.
+
+\subsection{Protocolo experimental}
+
+Para \(n \in \{ 1,2,4,8\}\), as imagens normais são as \(n\) primeiras de uma permutação fixa da reserva (seed 42), de modo que os conjuntos são aninhados e idênticos para os três detectores. O \emph{checkpoint} do FoundAD (100 a 500 steps), o número de \emph{patches} agregados \(K \in \{ 10,50\}\) e o limiar de decisão são escolhidos no conjunto de validação; o limiar é o que maximiza o F1, critério também empregado na avaliação do AnomalyDINO (DAMM et al., 2025, p.~1323--1324). O teste é utilizado uma única vez, com todas as configurações fixadas, como ocorreria em uma inspeção. Os intervalos de confiança de 95\% da AUROC e das diferenças pareadas entre métodos são estimados com 2.000 reamostragens \emph{bootstrap} por fotografia de origem, o que respeita a correlação entre recortes de uma mesma fotografia. Também foram avaliadas fusões dos escores, obtidas pela soma dos escores padronizados com a média e o desvio-padrão da validação.
+
+\subsection{Métricas de avaliação}
+
+Cada imagem recebe um escore e é classificada como ``com fissura'' quando o escore excede o limiar. Contam-se os verdadeiros positivos (VP, fissuras detectadas), falsos positivos (FP, alarmes falsos em paredes íntegras), falsos negativos (FN, fissuras perdidas) e verdadeiros negativos (VN). A precisão, VP/(VP+FP), indica a fração das imagens sinalizadas que de fato contém fissura; o \emph{recall}, VP/(VP+FN), a fração das fissuras encontradas; e a taxa de falsos positivos (FPR), FP/(FP+VN), a fração das imagens íntegras sinalizadas. Como métricas independentes de limiar, adotam-se as mesmas do FoundAD (ZHAI et al., 2026): a AUROC, área sob a curva ROC, que mede a capacidade de ordenar imagens com fissura acima das íntegras (0,5 corresponde ao acaso e 1 à separação perfeita) e não depende da prevalência; e a AUPR, área sob a curva precisão--\emph{recall}, particularmente informativa em bases desbalanceadas, cujo valor ao acaso é igual à prevalência (0,21 neste teste). Como a SDNET2018 não possui máscaras, a avaliação é feita no nível da imagem.
+
+\subsection{Hipóteses e implementação}
+
+Formulam-se duas hipóteses. \textbf{H1:} o PLMAD supera o FoundAD e a memória normal, por dispor de informação discriminativa sobre a aparência local das fissuras. \textbf{H2:} o FoundAD supera a memória normal, por ajustar um projetor às imagens normais disponíveis. Os experimentos foram executados no Google Colab com GPU NVIDIA T4, no caderno \texttt{FoundAD\_Parede\_Colab.ipynb}: a célula P0 monta a divisão, a P1 treina o FoundAD, a P2 avalia os detectores em lotes e a P3 gera os mapas de calor.
+
+\section{Resultados e Discussão}
+
+\subsection{Configurações selecionadas na validação}
+
+Na validação, o melhor \emph{checkpoint} do FoundAD foi o de 100 passos para todos os números de imagens normais, e \(K = 10\) foi a melhor agregação para os três detectores. O desempenho do FoundAD diminuiu com o prolongamento do treino: com oito imagens, a AUROC de validação passou de 0,800 com 100 passos para 0,770 com 500. Esse comportamento é compatível com sobreajuste do projetor ao pequeno conjunto de imagens normais e evidencia que métodos paramétricos no regime \emph{few-shot} dependem de dados de validação para decidir quando interromper o treino. A ordenação dos métodos na validação coincidiu com a do teste, o que indica que o conjunto de validação foi representativo.
+
+\subsection{Desempenho no teste}
+
+A Tabela~\ref{tab:resultados} e a Fig.~\ref{fig:resultados} apresentam os resultados no conjunto de teste. O PLMAD obteve o melhor desempenho em todos os cenários, com AUROC entre 0,891 e 0,903, e, já com uma única imagem normal, superou o FoundAD treinado com oito (0,807). A diferença em relação ao FoundAD variou de +0,148, com uma imagem, a +0,096, com oito, com intervalos de confiança por fotografia distantes de zero (com oito imagens, {[}+0,081; +0,108{]}). A hipótese \textbf{H1 é confirmada}. Seu desempenho praticamente não variou com o número de imagens normais, o que indica que a informação decisiva provém dos exemplos rotulados, e não da quantidade de referências íntegras.
+
+\begin{table}[!t]
+\caption{Resultados no teste (4.700 imagens, 21\% com fissura). AUROC com IC de 95\% por fotografia; precisão, \emph{recall} e FPR no limiar fixado na validação. PLMAD: memória rotulada por \emph{patch}.}
+\label{tab:resultados}
+\centering\footnotesize
+\setlength{\tabcolsep}{2.4pt}
+\begin{tabular}{@{}clcccccc@{}}
+\toprule
+Img. & Método & AUROC & IC 95\% & AUPR & Prec. & Rec. & FPR\\
+\midrule
+1 & FoundAD & 0,743 & [0,717; 0,776] & 0,456 & 0,42 & 0,51 & 0,19\\
+ & Mem. normal & 0,726 & [0,699; 0,759] & 0,408 & 0,39 & 0,55 & 0,23\\
+ & PLMAD & \textbf{0,891} & [0,878; 0,909] & \textbf{0,769} & \textbf{0,74} & \textbf{0,73} & \textbf{0,07}\\
+\midrule
+2 & FoundAD & 0,762 & [0,737; 0,792] & 0,493 & 0,38 & 0,70 & 0,30\\
+ & Mem. normal & 0,756 & [0,732; 0,785] & 0,477 & 0,39 & 0,67 & 0,28\\
+ & PLMAD & \textbf{0,898} & [0,882; 0,917] & \textbf{0,780} & \textbf{0,75} & \textbf{0,72} & \textbf{0,06}\\
+\midrule
+4 & FoundAD & 0,798 & [0,777; 0,825] & 0,583 & 0,49 & 0,65 & 0,19\\
+ & Mem. normal & 0,764 & [0,742; 0,793] & 0,521 & 0,46 & 0,57 & 0,18\\
+ & PLMAD & \textbf{0,897} & [0,883; 0,915] & \textbf{0,779} & \textbf{0,77} & \textbf{0,71} & \textbf{0,06}\\
+\midrule
+8 & FoundAD & 0,807 & [0,785; 0,833] & 0,622 & 0,50 & 0,65 & 0,17\\
+ & Mem. normal & 0,771 & [0,749; 0,801] & 0,567 & 0,47 & 0,57 & 0,17\\
+ & PLMAD & \textbf{0,903} & [0,889; 0,922] & \textbf{0,814} & \textbf{0,79} & \textbf{0,70} & \textbf{0,05}\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+O FoundAD melhorou de forma consistente com o aumento das imagens normais (de 0,743 para 0,807) e superou a memória normal em todos os cenários, por margens de 0,006 a 0,036, com intervalos de confiança que não incluem zero. A hipótese \textbf{H2 é confirmada}, mas a vantagem do ajuste paramétrico é pequena quando comparada ao ganho obtido com a incorporação de rótulos locais. Os dois detectores medem, em essência, o afastamento em relação à normalidade observada nas imagens de referência; o projetor generaliza ligeiramente melhor do que a comparação direta com uma memória pequena, mas ambos permanecem sensíveis a variações normais não representadas, como discutido por Li et al.~(2026).
+
+\begin{figure*}[!t]
+\centering
+\includegraphics[width=0.80\textwidth]{figuras/fig_parede_resultados.png}
+\caption{(a) AUROC no teste em função do número de imagens normais, com IC de 95\% por \emph{bootstrap} de fotografias. (b) Curvas ROC com oito imagens normais; os círculos marcam o ponto de operação no limiar escolhido na validação.}
+\label{fig:resultados}
+\end{figure*}
+
+\subsection{Interpretação dos indicadores}
+
+A AUROC e a AUPR descrevem aspectos complementares do desempenho. A AUROC, por ser invariante à prevalência, mede a qualidade da ordenação e permite comparar os métodos independentemente da proporção de fissuras. A AUPR, por sua vez, reflete diretamente o desbalanceamento: com prevalência de 0,21, o acaso produz AUPR de 0,21, e os valores de 0,622 do FoundAD e de 0,814 do PLMAD (oito imagens) indicam ganhos de cerca de três e quatro vezes sobre essa referência. A diferença entre os métodos é maior na AUPR do que na AUROC porque a AUPR é sensível ao início da lista ordenada, isto é, às imagens com escores mais altos, que são justamente as encaminhadas à revisão.
+
+As métricas dependentes de limiar expressam o comportamento no ponto de operação. Com prevalência de 21\%, há aproximadamente 3,7 imagens íntegras para cada imagem com fissura; assim, mesmo uma taxa de falsos positivos moderada gera um número absoluto de alarmes falsos comparável ao de detecções corretas, o que reduz a precisão. Esse efeito explica por que o FoundAD, com FPR de 0,17, tem precisão de apenas 0,50, enquanto o PLMAD, com FPR de 0,05, alcança 0,79. A Fig.~\ref{fig:confusao} traduz esses valores em contagens: das 1.000 imagens com fissura e 3.700 íntegras, o FoundAD encontrou 651 fissuras e gerou 645 alarmes falsos; o PLMAD encontrou 702 fissuras com 190 alarmes falsos.
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=0.95\columnwidth]{figuras/fig_parede_confusao.png}
+\caption{Resultado no teste com oito imagens normais e limiar escolhido na validação: fissuras detectadas (VP), perdidas (FN) e alarmes falsos (FP), em 1.000 imagens com fissura e 3.700 íntegras.}
+\label{fig:confusao}
+\end{figure}
+
+O limiar pode ser ajustado ao objetivo da inspeção. Pelas curvas ROC da Fig.~\ref{fig:resultados}b, para encontrar 80\% das fissuras o PLMAD sinalizaria 15\% das imagens íntegras, contra 37\% do FoundAD; para 90\%, 34\% contra 60\%. Em qualquer ponto de operação, portanto, o PLMAD reduz o volume de imagens a revisar para o mesmo nível de sensibilidade.
+
+\subsection{Variação entre paredes}
+
+A reamostragem por fotografia incorpora ao intervalo de confiança a variabilidade entre paredes. A Fig.~\ref{fig:porfoto} apresenta a AUROC calculada dentro de cada uma das 20 fotografias de teste. O FoundAD variou de 0,72 a 0,98, o que revela forte dependência das condições de cada parede, caracterizando mudança de domínio entre fotografias. O PLMAD superou o FoundAD nas 20 fotografias e reduziu a dispersão (0,87 a 1,00), com os maiores ganhos nas paredes em que os demais métodos tiveram pior desempenho.
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=0.95\columnwidth]{figuras/fig_parede_porfoto.png}
+\caption{AUROC dentro de cada fotografia de teste (oito imagens normais). Entre parênteses, a fração de recortes com fissura; fotografias ordenadas pela AUROC do FoundAD.}
+\label{fig:porfoto}
+\end{figure}
+
+\subsection{Mapas de calor}
+
+Além do escore da imagem, cada detector produz um mapa de anomalia com o valor dos 1.024 \emph{patches}, ampliado por interpolação bilinear para a resolução da imagem, procedimento adotado pelo FoundAD e pelo AnomalyDINO (ZHAI et al., 2026; DAMM et al., 2025). A Fig.~\ref{fig:mapas} compara os mapas em quatro situações do teste com oito imagens normais, selecionadas automaticamente pelos escores e limiares da validação.
+
+Na fissura evidente (a), os três mapas acompanham o traçado da fissura; os do FoundAD e da memória normal, contudo, também respondem às bordas de uma falha do revestimento e a poros, enquanto o do PLMAD permanece restrito à fissura. Na fissura fina e de baixo contraste (b), o FoundAD e a memória normal produzem apenas um sinal fraco, abaixo do limiar, ao passo que o PLMAD atribui valores próximos de 1 aos mesmos trechos, porque seus vizinhos mais semelhantes são pseudo-fissuras. O caso (c) evidencia a origem típica dos alarmes falsos: a parede não apresenta fissura, mas contém desplacamentos do revestimento, que o FoundAD e a memória normal sinalizam com intensidade máxima por se afastarem da normalidade; o PLMAD os reconhece apenas parcialmente e libera a imagem, pois esses \emph{patches} se assemelham mais aos normais difíceis do que às pseudo-fissuras. Em (d), rotulada como contendo fissura, não se observa fissura nítida, e os três mapas permanecem praticamente uniformes; erros dessa natureza podem decorrer de fissuras muito finas ou de imprecisões nos rótulos da base. Como a SDNET2018 não possui máscaras, essa análise é qualitativa.
+
+\begin{figure*}[!t]
+\centering
+\includegraphics[width=0.66\textwidth]{figuras/fig_parede_mapas_8img.png}
+\caption{Mapas de calor com oito imagens normais. Colunas: imagem original, FoundAD, memória normal e PLMAD, cada coluna com escala de cores própria. Linhas: (a) fissura detectada pelos três; (b) fissura detectada apenas pelo PLMAD; (c) alarme falso do FoundAD em parede íntegra; (d) fissura não detectada.}
+\label{fig:mapas}
+\end{figure*}
+
+\section{Aplicação à Inspeção de Manifestações Patológicas}
+
+Entre os três detectores avaliados, o PLMAD é o mais adequado à triagem de fissuras: apresentou a maior AUROC, a maior precisão, a menor taxa de alarmes falsos e a menor variação entre paredes, sem exigir treino. Seu papel, contudo, é o de uma etapa de triagem que prioriza imagens para a análise do engenheiro, e não o de substituto do diagnóstico. A adaptação a uma nova estrutura exige apenas algumas fotografias da superfície íntegra e um pequeno conjunto de fotografias classificadas como ``com'' ou ``sem fissura'', tarefa compatível com as primeiras horas de uma inspeção de campo e que dispensa o desenho de máscaras. Os normais difíceis informam explicitamente ao sistema que manchas, juntas e sombras não são fissuras, o que atua sobre a principal fonte de alarmes falsos observada.
+
+O FoundAD e a memória normal medem o desvio em relação à superfície íntegra e não a forma de uma fissura. Por isso, os mapas de calor mostraram que esses detectores também respondem a outras irregularidades visíveis, como desplacamentos do revestimento (Fig.~\ref{fig:mapas}c). Essa sensibilidade sugere aplicação a outras manifestações patológicas visíveis, mas essa capacidade não foi avaliada experimentalmente neste trabalho e não pode ser afirmada a partir dos resultados obtidos. O PLMAD permite restringir a detecção à manifestação de interesse, desde que receba exemplos rotulados dessa manifestação. Por fim, os detectores indicam a presença provável de fissura e a região mais suspeita, mas não medem abertura, comprimento ou atividade da fissura, grandezas necessárias para classificar sua gravidade.
+
+\section{Limitações}
+
+\begin{itemize}
+\item
+  \textbf{Avaliação no nível da imagem.} O método dispensa máscaras para funcionar, mas a ausência de máscaras na SDNET2018 também impede a verificação quantitativa de duas de suas etapas: a localização indicada pelos mapas de calor, analisada aqui apenas qualitativamente, e a fração de pseudo-fissuras que de fato se encontra sobre a fissura. Essa verificação exige uma base com máscaras de referência, como a DeepCrack (LIU et al., 2019).
+\item
+  \textbf{Supervisão fraca do PLMAD.} O PLMAD utiliza 200 imagens auxiliares com rótulo global e, por isso, não pertence ao cenário estritamente não supervisionado do FoundAD e da memória normal. Sua vantagem decorre, em parte, dessa informação adicional, de modo que a comparação deve ser lida como uma comparação entre níveis de supervisão, e não apenas entre arquiteturas. Além disso, as imagens auxiliares provêm de apenas duas fotografias de origem, o que limita a diversidade das pseudo-fissuras e dos normais difíceis. Os pseudo-rótulos também podem conter ruído: em uma imagem com fissura, nem todos os 20 \emph{patches} mais distantes estão necessariamente sobre a fissura.
+\item
+  \textbf{Reserva de imagens normais de uma única fotografia.} As 200 imagens da reserva de treino, das quais saem as 1 a 8 imagens normais, provêm de uma única fotografia de origem. Assim, todas as referências íntegras compartilham a mesma parede, iluminação e câmera, e a memória normal e o projetor do FoundAD descrevem uma normalidade estreita. Isso ajuda a explicar a pequena melhoria com o aumento de imagens normais (imagens adicionais da mesma fotografia acrescentam pouca variabilidade) e a sensibilidade dos dois métodos a texturas e irregularidades de outras paredes. É plausível que o desempenho de todos os métodos, sobretudo do FoundAD e da memória normal, melhore com referências mais diversas, hipótese a ser verificada.
+\item
+  \textbf{Assimetria das rotações.} A memória normal e o PLMAD usam rotações de 90°, 180° e 270° na memória, enquanto o FoundAD não as utiliza no treino; parte da diferença entre os métodos pode decorrer desse enriquecimento.
+\item
+  \textbf{Amostragem e escopo.} Foram usados um único \emph{seed} de sorteio, 20 fotografias de teste e uma única superfície da SDNET2018, sem validação em estruturas inspecionadas em campo.
+\end{itemize}
+
+\section{Conclusões}
+
+Este trabalho comparou três mecanismos de decisão para a detecção \emph{few-shot} de fissuras sobre o mesmo \emph{encoder} de fundação congelado, em um protocolo próximo ao de uma inspeção: uma única superfície, prevalência da base no teste, fotografias de teste inéditas e todas as escolhas feitas em validação independente. O PLMAD, proposto como adaptação sem máscaras da recuperação por atenção do MRAD, foi o detector mais eficaz em todos os cenários (AUROC de 0,903 com oito imagens normais, contra 0,807 do FoundAD e 0,771 da memória normal), com precisão de 0,79 e taxa de falsos positivos de 0,05, e superou o FoundAD nas 20 fotografias de teste. O FoundAD superou a memória normal por pequena margem e apresentou sinais de sobreajuste com o prolongamento do treino.
+
+Respondendo à questão de pesquisa, com poucas imagens normais o fator determinante não foi a escolha entre ajuste paramétrico e recuperação em memória, mas a disponibilidade de informação discriminativa local sobre a classe de interesse. Pseudo-rótulos obtidos de imagens com rótulo global, sem máscaras e sem treino, foram suficientes para reduzir os alarmes falsos a menos de um terço dos do FoundAD e manter a detecção de cerca de 70\% das fissuras no limiar escolhido. Para a engenharia civil, isso indica que um sistema de triagem pode ser adaptado a cada estrutura com poucas fotografias íntegras e algumas dezenas de fotografias classificadas, reduzindo a fila de revisão manual na inspeção de manifestações patológicas, com a avaliação técnica final mantida sob responsabilidade do engenheiro.
+
+Como continuidade, propõe-se:
+
+\begin{itemize}
+\item
+  construir a reserva de imagens normais e o conjunto auxiliar com várias fotografias de origem, de paredes e condições de captura distintas, e repetir o experimento com diferentes conjuntos de referência e sementes, verificando se a maior diversidade melhora a generalização para fotografias inéditas;
+\item
+  comparar o desempenho com e sem rotações na memória e com aumento de dados equivalente no treino do FoundAD, para isolar o efeito desse enriquecimento;
+\item
+  medir a qualidade dos pseudo-rótulos em bases com máscaras, como a DeepCrack (LIU et al., 2019), e avaliar a localização no nível do \emph{pixel};
+\item
+  repetir o protocolo em tabuleiros e pavimentos e entre superfícies distintas;
+\item
+  validar o método em inspeções de campo e investigar sua extensão a outras manifestações patológicas, com exemplos rotulados de cada uma.
+\end{itemize}
+
+
+\FloatBarrier
+\section*{Referências}
+{\small\setlength{\parindent}{0pt}\setlength{\parskip}{4pt}\raggedright
+ASSOCIAÇÃO BRASILEIRA DE NORMAS TÉCNICAS. \textbf{NBR 9452}: inspeção de pontes, viadutos e passarelas de concreto: procedimento. Rio de Janeiro: ABNT, 2023.
+
+BERGMANN, P.; FAUSER, M.; SATTLEGGER, D.; STEGER, C. MVTec AD: a comprehensive real-world dataset for unsupervised anomaly detection. In: IEEE/CVF CONFERENCE ON COMPUTER VISION AND PATTERN RECOGNITION (CVPR), 2019, Long Beach. \textbf{Proceedings} {[}\ldots{]}. Piscataway: IEEE, 2019. p.~9592--9600.
+
+CHA, Y.-J.; CHOI, W.; BÜYÜKÖZTÜRK, O. Deep learning-based crack damage detection using convolutional neural networks. \textbf{Computer-Aided Civil and Infrastructure Engineering}, v. 32, n.~5, p.~361--378, 2017.
+
+DAMM, S.; LASZKIEWICZ, M.; LEDERER, J.; FISCHER, A. AnomalyDINO: boosting patch-based few-shot anomaly detection with DINOv2. In: IEEE/CVF WINTER CONFERENCE ON APPLICATIONS OF COMPUTER VISION (WACV), 2025, Tucson. \textbf{Proceedings} {[}\ldots{]}. Piscataway: IEEE, 2025. p.~1319--1329.
+
+DORAFSHAN, S.; THOMAS, R. J.; MAGUIRE, M. SDNET2018: an annotated image dataset for non-contact concrete crack detection using deep convolutional neural networks. \textbf{Data in Brief}, v. 21, p.~1664--1668, 2018.
+
+DOSOVITSKIY, A. et al.~An image is worth 16x16 words: transformers for image recognition at scale. In: INTERNATIONAL CONFERENCE ON LEARNING REPRESENTATIONS (ICLR), 9., 2021. \textbf{Proceedings} {[}\ldots{]}. 2021.
+
+HENDRYCKS, D.; GIMPEL, K. Gaussian error linear units (GELUs). \textbf{arXiv preprint}, arXiv:1606.08415, 2016.
+
+LI, C.-L.; SOHN, K.; YOON, J.; PFISTER, T. CutPaste: self-supervised learning for anomaly detection and localization. In: IEEE/CVF CONFERENCE ON COMPUTER VISION AND PATTERN RECOGNITION (CVPR), 2021. \textbf{Proceedings} {[}\ldots{]}. Piscataway: IEEE, 2021. p.~9664--9674.
+
+LI, Y.; YANG, X.; ZHANG, J.; TIAN, S.; LIAO, J.; LIU, F. PIRN: prototypical-based intra-modal reconstruction with normality communication for multi-modal anomaly detection. In: INTERNATIONAL CONFERENCE ON LEARNING REPRESENTATIONS (ICLR), 14., 2026, Rio de Janeiro. \textbf{Proceedings} {[}\ldots{]}. 2026.
+
+LIU, Y.; YAO, J.; LU, X.; XIE, R.; LI, L. DeepCrack: a deep hierarchical feature learning architecture for crack segmentation. \textbf{Neurocomputing}, v. 338, p.~139--153, 2019.
+
+LOSHCHILOV, I.; HUTTER, F. Decoupled weight decay regularization. In: INTERNATIONAL CONFERENCE ON LEARNING REPRESENTATIONS (ICLR), 7., 2019, New Orleans. \textbf{Proceedings} {[}\ldots{]}. 2019.
+
+OQUAB, M. et al.~DINOv2: learning robust visual features without supervision. \textbf{Transactions on Machine Learning Research}, 2024.
+
+ROTH, K.; PEMULA, L.; ZEPEDA, J.; SCHÖLKOPF, B.; BROX, T.; GEHLER, P. Towards total recall in industrial anomaly detection. In: IEEE/CVF CONFERENCE ON COMPUTER VISION AND PATTERN RECOGNITION (CVPR), 2022, New Orleans. \textbf{Proceedings} {[}\ldots{]}. Piscataway: IEEE, 2022. p.~14318--14328.
+
+SIMÉONI, O. et al.~DINOv3. \textbf{arXiv preprint}, arXiv:2508.10104, 2025.
+
+XU, C.; LV, C.; CHEN, Q.; ZHANG, F.; ZHANG, Z. MRAD: zero-shot anomaly detection with memory-driven retrieval. In: INTERNATIONAL CONFERENCE ON LEARNING REPRESENTATIONS (ICLR), 14., 2026, Rio de Janeiro. \textbf{Proceedings} {[}\ldots{]}. 2026.
+
+ZHAI, G.; ZHOU, Y.; DENG, X.; HECKLER-KRAM, L.; NAVAB, N.; BUSAM, B. Foundation visual encoders are secretly few-shot anomaly detectors. In: INTERNATIONAL CONFERENCE ON LEARNING REPRESENTATIONS (ICLR), 14., 2026, Rio de Janeiro. \textbf{Proceedings} {[}\ldots{]}. 2026.
+}
+\end{document}
+

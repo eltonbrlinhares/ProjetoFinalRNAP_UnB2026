@@ -1,5 +1,7 @@
 # Detecção de fissuras em concreto com poucas amostras normais (FoundAD)
 
+> **Entrega final:** artigo, relatório de uso de IA e referências estão na pasta [`entrega_final/`](entrega_final/). O artigo final corresponde ao projeto das paredes ([`projeto_parede/`](projeto_parede/)), que propõe o método **PLMAD**.
+
 Projeto Individual 2 da disciplina **Redes Neurais e Aprendizado Profundo**, UnB, 2026/2.
 
 Este projeto aplica o **FoundAD**, apresentado na ICLR 2026 no artigo *Foundation Visual Encoders Are Secretly Few-Shot Anomaly Detectors* (Zhai et al.), à detecção de fissuras em concreto com a base **SDNET2018**. O treino usa apenas imagens **sem** fissura (1, 2, 4 ou 8 imagens), e o projeto estuda quais ajustes adaptam o modelo a esse domínio.
